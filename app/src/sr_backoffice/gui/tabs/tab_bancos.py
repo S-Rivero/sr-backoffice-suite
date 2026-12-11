@@ -11,6 +11,12 @@ from typing import Any, Callable, Dict, Optional
 from sr_backoffice.core.config_negocio import get_bancos_config, get_erp_config
 from sr_backoffice.core.paths import get_module_dir, get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.ui_kit import (
+    empty_state,
+    page_header,
+    section_card,
+    status_badge,
+)
 from sr_backoffice.gui.scanners import escanear_disponibilidad_bancos
 from sr_backoffice.gui.state import BANCOS_BASE
 from sr_backoffice.services import cargar_modulo_servicio, ejecutar_servicio
@@ -55,15 +61,45 @@ def construir_tab_bancos(
     """Construye el panel de Conciliación Bancaria Unificada (Pipeline 4 Etapas)."""
     from nicegui import ui
 
-    _ = log_console_ref  # Consola gestionada por ejecutar_tarea
     erp_nom = _erp_label()
     erp_upper = erp_nom.upper()
     erp_pref = _erp_prefijo_ejemplo()
     bancos_opts = _bancos_opciones()
+    bancos_lista_txt = ", ".join(bancos_opts)
 
-    ui.label("Módulo Conciliaciones Bancarias Unificadas (Pipeline 4 Etapas):").classes(
-        "text-sm font-bold text-violet-300 mt-1"
+    if state.get("banco_sel") not in bancos_opts and bancos_opts:
+        state["banco_sel"] = bancos_opts[0]
+
+    hdr_refs = page_header(
+        emoji="🏛️",
+        titulo="Conciliación Bancaria Unificada",
+        subtitulo=(
+            f"Cruza {erp_nom} (.xls/.xlsx) vs Extractos (.csv/.xlsx) para "
+            f"{bancos_lista_txt} con Leave-k-Out y auditoría PDF."
+        ),
+        periodo_badge=(f"Período Global: {state['mes']}/{state['anio']}", "primary"),
+        folder_buttons=[
+            (
+                "Entrada",
+                "folder_open",
+                lambda: abrir_path_so(
+                    get_path("conciliacion_bancaria", "1_Entrada"), True, ui.notify
+                ),
+            ),
+            (
+                "Resultados",
+                "folder_special",
+                lambda: abrir_path_so(
+                    get_path("conciliacion_bancaria", "2_Resultados"), True, ui.notify
+                ),
+            ),
+        ],
     )
+    badge_per = hdr_refs.get("periodo_badge")
+    if badge_per is not None:
+        log_console_ref.setdefault("on_periodo_change", []).append(
+            lambda m, a, b=badge_per: setattr(b, "text", f"Período Global: {m}/{a}")
+        )
 
     def run_conciliacion_bancaria(
         banco_target: Optional[str] = None,
@@ -146,56 +182,52 @@ def construir_tab_bancos(
         return False
 
     # --- TARJETA 1: SELECTORES Y EJECUCIÓN MANUAL ---
-    with ui.card().classes(
-        "bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col gap-4 hover:border-violet-600 transition-all shadow-md"
-    ):
+    with section_card():
         with ui.row().classes("w-full items-center justify-between"):
-            with ui.column().classes("gap-1"):
-                ui.label("🏛️ Conciliación Bancaria Automática (Multientidad)").classes(
-                    "font-bold text-slate-100 text-base"
+            with ui.column().classes("gap-0.5"):
+                ui.label("⚙️ Parámetros y Ejecución (Pipeline 4 Etapas)").classes(
+                    "font-bold sr-heading text-sm"
                 )
                 ui.label(
-                    f"Cruza {erp_nom} (.xls/.xlsx) vs Extractos (.csv/.xlsx) para Galicia, Comafi, Macro y Nación con Leave-k-Out y auditoría PDF."
-                ).classes("text-xs text-slate-400")
-            ui.icon("account_balance", size="32px", color="teal")
+                    "Seleccioná entidad, período y parámetros de tolerancia para conciliación individual o por lote."
+                ).classes("text-xs sr-muted")
+            ui.icon("account_balance", size="26px", color="primary")
 
-        with ui.row().classes(
-            "w-full items-center gap-3 bg-slate-800/60 p-3 rounded-xl border border-slate-700 flex-wrap"
-        ):
-            ui.label("Banco:").classes("text-xs font-semibold text-slate-300")
+        with ui.row().classes("w-full items-center gap-3 sr-card-alt p-3 flex-wrap"):
+            ui.label("Banco:").classes("text-xs font-semibold sr-muted")
             ui.select(
                 options=bancos_opts,
                 value=state["banco_sel"],
                 on_change=lambda e: state.update({"banco_sel": e.value}),
-            ).props("dense options-dense dark Outlined").classes("w-32 text-xs")
+            ).props("dense options-dense outlined").classes("w-36 text-xs")
 
-            ui.label("Período:").classes("text-xs font-semibold text-slate-300 ml-2")
+            ui.label("Período:").classes("text-xs font-semibold sr-muted ml-2")
             ui.select(
                 options=_PERIODOS_CB,
                 value=state["cb_periodo_sel"],
                 on_change=lambda e: state.update({"cb_periodo_sel": e.value}),
-            ).props("dense options-dense dark Outlined").classes("w-36 text-xs")
+            ).props("dense options-dense outlined").classes("w-36 text-xs")
 
-            ui.label("Tolerancia ($):").classes("text-xs font-semibold text-slate-300 ml-2")
+            ui.label("Tolerancia ($):").classes("text-xs font-semibold sr-muted ml-2")
             ui.number(
                 value=state["cb_tolerancia"],
                 on_change=lambda e: state.update({"cb_tolerancia": e.value}),
-            ).props("dense dark outlined min=0 max=1000 step=1").classes("w-24 text-xs")
+            ).props("dense outlined min=0 max=1000 step=1").classes("w-24 text-xs")
 
-            ui.label("Ventana (Días):").classes("text-xs font-semibold text-slate-300 ml-2")
+            ui.label("Ventana (Días):").classes("text-xs font-semibold sr-muted ml-2")
             ui.number(
                 value=state["cb_ventana"],
                 on_change=lambda e: state.update({"cb_ventana": int(e.value or 10)}),
-            ).props("dense dark outlined min=1 max=60 step=1").classes("w-20 text-xs")
+            ).props("dense outlined min=1 max=60 step=1").classes("w-20 text-xs")
 
-        with ui.row().classes("w-full gap-2 mt-1"):
+        with ui.row().classes("w-full gap-2 flex-wrap"):
             ui.button(
                 "Conciliar Selección Actual",
                 icon="play_arrow",
                 on_click=lambda: ejecutar_tarea(
                     f"Conciliación {state['banco_sel']}", run_conciliacion_bancaria
                 ),
-            ).props("dark color=primary").classes("flex-1 text-xs font-bold")
+            ).props("color=primary no-caps").classes("flex-1 text-xs font-bold")
 
             ui.button(
                 "Conciliar Todos los Listos (Batch)",
@@ -203,54 +235,37 @@ def construir_tab_bancos(
                 on_click=lambda: ejecutar_tarea(
                     "Conciliación Lote Multibanco", run_conciliar_todos
                 ),
-            ).props("dark color=teal").classes("flex-1 text-xs font-bold")
+            ).props("color=secondary no-caps").classes("flex-1 text-xs font-bold")
 
             ui.button(
                 "Auditar Resumen PDF (Comafi)",
                 icon="verified",
                 on_click=lambda: ejecutar_tarea("Auditoría PDF Oficial", run_auditar_pdf_comafi),
-            ).props("outline dark color=teal").classes("text-xs font-bold")
+            ).props("outline color=secondary no-caps").classes("text-xs font-semibold")
 
-        with ui.row().classes("w-full items-center gap-2 mt-2"):
             ui.button(
-                "Abrir Entrada del Banco",
+                "Entrada del Banco",
                 icon="folder",
                 on_click=lambda: abrir_path_so(
                     get_path("conciliacion_bancaria", f"1_Entrada/{state['banco_sel'].lower()}"),
                     True,
                     ui.notify,
                 ),
-            ).props("outline dark color=teal dense").classes("text-xs")
-            ui.button(
-                "Abrir Entrada General CB",
-                icon="folder_open",
-                on_click=lambda: abrir_path_so(
-                    get_path("conciliacion_bancaria", "1_Entrada"), True, ui.notify
-                ),
-            ).props("outline dark color=slate-300 dense").classes("text-xs")
-            ui.button(
-                "Abrir Resultados CB",
-                icon="folder_special",
-                on_click=lambda: abrir_path_so(
-                    get_path("conciliacion_bancaria", "2_Resultados"), True, ui.notify
-                ),
-            ).props("outline dark color=amber dense").classes("text-xs")
+            ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
 
     # --- TARJETA 2: MATRIZ DINÁMICA DE DISPONIBILIDAD ---
-    with ui.card().classes(
-        "bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col gap-3 hover:border-violet-600 transition-all shadow-md"
-    ):
+    with section_card():
         with ui.row().classes("w-full items-center justify-between"):
             with ui.row().classes("items-center gap-2"):
-                ui.icon("grid_view", size="22px", color="primary")
-                ui.label("📊 Matriz de Disponibilidad de Insumos y Estados:").classes(
-                    "font-bold text-slate-100 text-sm"
+                ui.icon("grid_view", size="20px", color="primary")
+                ui.label("📊 Matriz de Disponibilidad de Insumos y Estados").classes(
+                    "font-bold sr-heading text-sm"
                 )
             ui.button(
-                "Actualizar Disponibilidad",
+                "Actualizar",
                 icon="refresh",
                 on_click=lambda: matriz_disponibilidad.refresh(),
-            ).props("outline dark color=slate-400 dense").classes("text-xs")
+            ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
 
         @ui.refreshable
         def matriz_disponibilidad() -> None:
@@ -259,71 +274,74 @@ def construir_tab_bancos(
             cnt_incompletos = sum(1 for f in filas_disp if f["estado"] != "LISTO")
             cnt_conciliados = sum(1 for f in filas_disp if f["conciliado"])
 
-            with ui.row().classes("w-full gap-2 mb-2"):
-                ui.badge("🏦 4 Entidades Integradas", color="purple").classes("text-xs px-2 py-1")
-                ui.badge(f"✅ {cnt_listos} Períodos Listos", color="emerald").classes(
-                    "text-xs px-2 py-1"
+            with ui.row().classes("w-full gap-2 mb-2 flex-wrap"):
+                status_badge(f"🏦 {len(bancos_opts)} Entidades Habilitadas", tone="primary")
+                status_badge(f"✅ {cnt_listos} Listos", tone="ok")
+                status_badge(f"📊 {cnt_conciliados} Reportes Generados", tone="info")
+                status_badge(f"⚠️ {cnt_incompletos} Pendientes", tone="warn")
+
+            if not filas_disp:
+                empty_state(
+                    icono="account_balance",
+                    titulo="Sin insumos bancarios detectados",
+                    descripcion=(
+                        f"Cargá los extractos bancarios y reportes {erp_nom} en "
+                        "1_Entrada/<banco>/ y presioná Actualizar."
+                    ),
                 )
-                ui.badge(f"📊 {cnt_conciliados} Reportes Generados", color="teal").classes(
-                    "text-xs px-2 py-1"
-                )
-                ui.badge(f"⚠️ {cnt_incompletos} Pendientes de Carga", color="amber").classes(
-                    "text-xs px-2 py-1"
-                )
+                return
 
             with ui.column().classes("w-full gap-2"):
                 for f in filas_disp:
-                    bg_border = {
-                        "LISTO": "border-emerald-900/60 bg-slate-950/60",
-                        "FALTA_BANCO": "border-amber-900/40 bg-slate-950/40",
-                        "FALTA_ERP": "border-orange-900/40 bg-slate-950/40",
-                    }.get(f["estado"], "border-slate-800")
-
                     with ui.row().classes(
-                        f"w-full items-center justify-between p-3 rounded-xl border {bg_border} gap-2"
+                        "w-full items-center justify-between p-3 sr-card-alt gap-3 flex-wrap"
                     ):
                         with ui.column().classes("gap-0 min-w-[130px]"):
-                            ui.label(f"{f['banco']}").classes("font-bold text-slate-100 text-sm")
+                            ui.label(f"{f['banco']}").classes("font-bold sr-heading text-sm")
                             ui.label(f"Período: {f['periodo']}").classes(
-                                "text-xs text-slate-400 font-mono"
+                                "text-xs sr-muted font-mono"
                             )
 
-                        with ui.column().classes("gap-1 flex-1"):
+                        with ui.column().classes("gap-1 flex-1 min-w-[200px]"):
                             for ok_flag, pref, nombre_f in (
-                                (f["tiene_erp"], erp_nom, f["erp_nombre"][:30]),
-                                (f["tiene_banco"], "Banco", f["banco_nombre"][:30]),
+                                (f["tiene_erp"], erp_nom, f["erp_nombre"][:34]),
+                                (f["tiene_banco"], "Banco", f["banco_nombre"][:34]),
                             ):
-                                with ui.row().classes("items-center gap-1"):
+                                with ui.row().classes("items-center gap-1.5"):
                                     ui.icon(
-                                        "check_circle" if ok_flag else "cancel", size="16px"
-                                    ).classes("text-emerald-400" if ok_flag else "text-red-400")
+                                        "check_circle" if ok_flag else "cancel",
+                                        size="15px",
+                                        color="positive" if ok_flag else "negative",
+                                    )
                                     ui.label(f"{pref}: {nombre_f}").classes(
-                                        "text-xs text-slate-300 truncate"
+                                        "text-xs sr-text truncate"
                                     )
                             if f["tiene_pdf"]:
-                                with ui.row().classes("items-center gap-1"):
-                                    ui.icon("verified", size="16px").classes("text-teal-400")
-                                    ui.label(f"PDF Oficial: {f['pdf_nombre'][:28]}").classes(
-                                        "text-xs text-teal-300 font-semibold truncate"
+                                with ui.row().classes("items-center gap-1.5"):
+                                    ui.icon("verified", size="15px", color="secondary")
+                                    ui.label(f"PDF Oficial: {f['pdf_nombre'][:30]}").classes(
+                                        "text-xs sr-primary-text font-semibold truncate"
                                     )
 
-                        with ui.column().classes("gap-1 items-end min-w-[150px]"):
+                        with ui.column().classes("gap-1 items-end min-w-[155px]"):
                             badge_map = {
-                                "LISTO": ("LISTO PARA CONCILIAR", "emerald"),
-                                "FALTA_BANCO": ("FALTA EXTRACTO BANCO", "amber"),
-                                "FALTA_ERP": (f"FALTA REPORTE {erp_upper}", "orange"),
+                                "LISTO": ("LISTO PARA CONCILIAR", "ok"),
+                                "FALTA_BANCO": ("FALTA EXTRACTO BANCO", "warn"),
+                                "FALTA_ERP": (f"FALTA REPORTE {erp_upper}", "warn"),
+                                "INCOMPLETO": ("INCOMPLETO", "error"),
                             }
-                            if f["estado"] in badge_map:
-                                b_txt, b_col = badge_map[f["estado"]]
-                                ui.badge(b_txt, color=b_col).classes("text-xs font-bold")
+                            b_txt, b_tone = badge_map.get(
+                                f["estado"], (f["estado"], "muted")
+                            )
+                            status_badge(b_txt, tone=b_tone)
                             if f["conciliado"]:
                                 ui.label("✓ Excel Generado").classes(
-                                    "text-xs text-emerald-400 font-semibold"
+                                    "text-xs sr-primary-text font-semibold"
                                 )
                             else:
-                                ui.label("Pendiente de Ejecución").classes("text-xs text-slate-500")
+                                ui.label("Pendiente de ejecución").classes("text-xs sr-muted")
 
-                        with ui.row().classes("items-center gap-1"):
+                        with ui.row().classes("items-center gap-1.5"):
                             if f["estado"] == "LISTO":
                                 b_nom, p_nom = f["banco"], f["periodo"]
                                 ui.button(
@@ -335,7 +353,7 @@ def construir_tab_bancos(
                                         b,
                                         p,
                                     ),
-                                ).props("dark color=primary dense").classes("text-xs px-2")
+                                ).props("color=primary dense no-caps").classes("text-xs px-2.5")
 
                             if f["conciliado"]:
                                 r_path = f["resultado_path"]
@@ -347,27 +365,27 @@ def construir_tab_bancos(
                                     )
                                     if rp
                                     else ui.notify("No existe el archivo", type="warning"),
-                                ).props("outline dark color=teal dense").classes("text-xs px-2")
+                                ).props("outline color=secondary dense no-caps").classes(
+                                    "text-xs px-2.5"
+                                )
 
         matriz_disponibilidad()
 
     # --- TARJETA 3: GUÍA PRÁCTICA DE CARGA ---
     dir_cb_rel = get_module_dir("conciliacion_bancaria").name
-    with ui.card().classes(
-        "bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col gap-2 shadow-md"
-    ):
+    with section_card("p-4"):
         with ui.row().classes("items-center gap-2"):
-            ui.icon("assignment_late", color="amber", size="20px")
-            ui.label("📋 Convención de Carpetas de Entrada:").classes(
-                "font-bold text-amber-300 text-xs"
+            ui.icon("info", color="warning", size="18px")
+            ui.label("📋 Convención de Carpetas de Entrada").classes(
+                "font-bold sr-heading text-xs"
             )
-        with ui.column().classes("gap-1 pl-4 text-xs text-slate-300"):
+        with ui.column().classes("gap-1 pl-4 text-xs sr-muted"):
             ui.label(
-                f"• Banco Galicia: {dir_cb_rel}/1_Entrada/galicia/ (ej. 2026_10-{erp_pref}-galicia.xls + 2026_10-Movimientos-Galicia.csv)."
-            ).classes("text-slate-400")
+                f"• Galicia: {dir_cb_rel}/1_Entrada/galicia/ (ej. 2026_10-{erp_pref}-galicia.xls + 2026_10-Movimientos-Galicia.csv)."
+            )
             ui.label(
-                f"• Banco Comafi: {dir_cb_rel}/1_Entrada/comafi/ (extracto .xlsx + {erp_nom} .xls + Resumen PDF opcional)."
-            ).classes("text-slate-400")
+                f"• Comafi: {dir_cb_rel}/1_Entrada/comafi/ (extracto .xlsx + {erp_nom} .xls + Resumen PDF opcional)."
+            )
             ui.label(
-                f"• Banco Macro / Nación: {dir_cb_rel}/1_Entrada/macro/ y {dir_cb_rel}/1_Entrada/nacion/."
-            ).classes("text-slate-400")
+                f"• Entidades habilitadas: {bancos_lista_txt} en {dir_cb_rel}/1_Entrada/<entidad>/."
+            )

@@ -16,10 +16,14 @@ from pathlib import Path
 
 import pytest
 
+from datetime import datetime
+
 from sr_backoffice.core.paths import listar_modulos
 from sr_backoffice.gui import app as gui_main
 from sr_backoffice.gui import gui_app, scanners
+from sr_backoffice.gui import state as gui_state
 from sr_backoffice.gui import tabs as gui_tabs
+from sr_backoffice.gui import theme as gui_theme
 from sr_backoffice.gui.tabs import TAB_BUILDERS
 from sr_backoffice.services.registry import modulo_disponible
 
@@ -152,3 +156,49 @@ def test_gui_arranque_headless_http_200() -> None:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=5)
+
+
+def test_gui_temas_cuatro_paletas_y_default() -> None:
+    esperados = {"carbon_emerald", "obsidian_indigo", "slate_violet", "daylight_slate"}
+    assert set(gui_theme.THEMES.keys()) == esperados
+    assert gui_theme.DEFAULT_THEME_KEY == "carbon_emerald"
+    assert gui_theme.THEMES["carbon_emerald"]["is_dark"] is True
+    assert gui_theme.THEMES["daylight_slate"]["is_dark"] is False
+
+    tokens_requeridos = {
+        "--sr-bg",
+        "--sr-surface",
+        "--sr-card",
+        "--sr-border",
+        "--sr-primary",
+        "--sr-text",
+        "--sr-heading",
+        "--sr-muted",
+        "--sr-log-bg",
+        "--sr-log-text",
+    }
+    for key, spec in gui_theme.THEMES.items():
+        assert tokens_requeridos.issubset(spec["tokens"].keys()), f"Faltan tokens en {key}"
+        assert "primary" in spec["quasar"]
+
+    st = gui_state.crear_estado_inicial()
+    assert st["tema_activo"] == "carbon_emerald"
+    assert st["consola_colapsada"] is False
+
+
+def test_gui_estado_periodo_mes_anterior_y_desplazamiento() -> None:
+    # Mes normal: octubre 2026 -> septiembre 2026
+    st_oct = gui_state.crear_estado_inicial(ahora=datetime(2026, 10, 15))
+    assert (st_oct["mes"], st_oct["anio"]) == ("09", "2026")
+
+    # Caso borde: enero 2026 -> diciembre 2025
+    st_ene = gui_state.crear_estado_inicial(ahora=datetime(2026, 1, 5))
+    assert (st_ene["mes"], st_ene["anio"]) == ("12", "2025")
+
+    # Desplazamiento hacia adelante y hacia atrás cruzando año
+    assert gui_state.desplazar_periodo(st_ene, 1) == ("01", "2026")
+    assert (st_ene["mes"], st_ene["anio"]) == ("01", "2026")
+
+    assert gui_state.desplazar_periodo(st_ene, -2) == ("11", "2025")
+    assert (st_ene["mes"], st_ene["anio"]) == ("11", "2025")
+

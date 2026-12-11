@@ -23,14 +23,15 @@ from sr_backoffice.gui.components.config_dialogs import (
     abrir_dialogo_renombrar_modulo,
 )
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
 from sr_backoffice.services import ejecutar_servicio
 
-_COLOR_ORIGEN: Dict[str, str] = {
-    "os.environ": "purple",
-    ".env": "teal",
-    "entorno.local.json": "amber",
-    "entorno.json": "blue",
-    "default": "grey",
+_TONO_ORIGEN: Dict[str, str] = {
+    "os.environ": "primary",
+    ".env": "info",
+    "entorno.local.json": "warn",
+    "entorno.json": "info",
+    "default": "muted",
 }
 
 
@@ -130,7 +131,7 @@ def construir_tab_config(
             panel_rutas_core.refresh()
             ui.notify(
                 f"Orden de pestaña actualizado ({slug} → GUI #{nuevo_orden}). "
-                "Recargá la UI (F5) para reflejarlo en las pestañas superiores.",
+                "Recargá la UI (F5) para reflejarlo en la navegación.",
                 type="positive",
                 icon="tab",
                 duration=5000,
@@ -139,26 +140,23 @@ def construir_tab_config(
             ui.notify(f"No se pudo cambiar orden GUI: {exc}", type="negative")
             panel_rutas_core.refresh()
 
-    # Cabecera del panel
-    with ui.row().classes(
-        "w-full items-center justify-between bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md flex-wrap gap-2"
-    ):
-        with ui.column().classes("gap-0"):
-            ui.label("⚙️ Rutas Dinámicas, Entorno y Gestión de Módulos").classes(
-                "font-bold text-sm text-violet-300"
-            )
-            ui.label(
-                "Precedencia: os.environ > .env > entorno.local.json > entorno.json"
-            ).classes("text-xs text-slate-400")
-        with ui.row().classes("gap-2"):
-            ui.button("Recargar Rutas", icon="refresh", on_click=recargar_vista_rutas).props(
-                "outline dark color=teal dense"
-            ).classes("text-xs px-2")
-            ui.button(
-                "Asegurar estructura y accesos directos",
-                icon="sync",
-                on_click=disparar_sync_carpetas,
-            ).props("dark color=primary dense").classes("text-xs px-3 font-bold")
+    page_header(
+        emoji="⚙️",
+        titulo="Configuración, Rutas Dinámicas y Módulos",
+        subtitulo="Precedencia de entorno: os.environ > .env > entorno.local.json > entorno.json",
+        periodo_badge=("Sin período", "muted"),
+        folder_buttons=[
+            ("Recargar Rutas", "refresh", recargar_vista_rutas),
+            ("Abrir config/", "folder_open", lambda: abrir_path_so(DIR_CONFIG, True, ui.notify)),
+        ],
+    )
+
+    with ui.row().classes("w-full justify-end"):
+        ui.button(
+            "Asegurar estructura y accesos directos",
+            icon="sync",
+            on_click=disparar_sync_carpetas,
+        ).props("color=primary dense no-caps").classes("text-xs px-3 font-bold")
 
     @ui.refreshable
     def panel_rutas_core() -> None:
@@ -175,15 +173,13 @@ def construir_tab_config(
         demo_val, origen_demo = ent_origen.get("SR_DEMO_MODE", ("0", "default"))
 
         # 1. Tarjeta de Entorno Activo con origen
-        with ui.card().classes(
-            "w-full bg-slate-900/80 border border-slate-800 p-4 rounded-2xl gap-2 shadow-md"
-        ):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("🧭 Entorno Activo").classes("text-xs font-bold text-teal-300")
-                ui.badge(
+        with section_card("p-4"):
+            with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
+                ui.label("🧭 Entorno Activo").classes("text-sm font-bold sr-heading")
+                status_badge(
                     f"SR_DEMO_MODE={demo_val} ({origen_demo})",
-                    color=_COLOR_ORIGEN.get(origen_demo, "grey"),
-                ).classes("text-[10px] font-mono")
+                    tone=_TONO_ORIGEN.get(origen_demo, "muted"),
+                )
 
             filas_entorno = (
                 ("Raíz Suite", DIR_SUITE, True, "default"),
@@ -195,17 +191,18 @@ def construir_tab_config(
             )
             for etiqueta, ruta_item, es_dir_item, origen in filas_entorno:
                 with ui.row().classes(
-                    "w-full items-center justify-between bg-slate-950/70 px-3 py-2 rounded-xl border border-slate-800 gap-2"
+                    "w-full items-center justify-between sr-card-alt px-3 py-2 gap-2"
                 ):
-                    with ui.column().classes("gap-0 flex-1 overflow-hidden"):
-                        with ui.row().classes("items-center gap-2"):
-                            ui.label(etiqueta).classes("text-[11px] font-semibold text-slate-300")
-                            ui.badge(
+                    with ui.column().classes("gap-0.5 flex-1 overflow-hidden"):
+                        with ui.row().classes("items-center gap-2 flex-wrap"):
+                            ui.label(etiqueta).classes("text-xs font-semibold sr-heading")
+                            status_badge(
                                 origen,
-                                color=_COLOR_ORIGEN.get(origen, "grey"),
-                            ).classes("text-[9px] font-mono")
+                                tone=_TONO_ORIGEN.get(origen, "muted"),
+                                extra_classes="text-[10px] py-0.5 px-2 font-mono",
+                            )
                         ui.label(str(ruta_item) if ruta_item else "(no configurado)").classes(
-                            "text-[11px] font-mono text-emerald-300 truncate"
+                            "text-[11px] font-mono sr-primary-text truncate"
                         )
                     if ruta_item is not None:
                         ui.button(
@@ -213,22 +210,20 @@ def construir_tab_config(
                             on_click=lambda p=ruta_item, d=es_dir_item: abrir_path_so(
                                 p, d, ui.notify
                             ),
-                        ).props("flat dark color=teal dense").tooltip(f"Abrir {etiqueta}")
+                        ).props("flat dense").classes("sr-primary-text").tooltip(f"Abrir {etiqueta}")
 
         # 2. Panel vivo de Módulos Registrados
         mods = listar_modulos(orden="id")
         total_mods = len(mods)
         opciones_gui = {i: f"GUI #{i}" for i in range(1, total_mods + 1)}
 
-        with ui.card().classes(
-            "w-full bg-slate-900/80 border border-slate-800 p-4 rounded-2xl gap-2 shadow-md"
-        ):
-            with ui.row().classes("w-full items-center justify-between"):
+        with section_card("p-4"):
+            with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
                 ui.label(f"📦 Módulos Registrados ({total_mods})").classes(
-                    "text-xs font-bold text-teal-300"
+                    "text-sm font-bold sr-heading"
                 )
                 ui.label("Mover (id) · Orden pestaña (orden_gui) · Renombrar carpeta").classes(
-                    "text-[11px] text-slate-400"
+                    "text-[11px] sr-muted"
                 )
 
             for m in mods:
@@ -237,35 +232,40 @@ def construir_tab_config(
                 orden_gui_actual = int(m["orden_gui"])
 
                 with ui.row().classes(
-                    "w-full items-center justify-between bg-slate-950/70 px-3 py-2 rounded-xl border border-slate-800 gap-2 flex-wrap"
+                    "w-full items-center justify-between sr-card-alt px-3 py-2.5 gap-2 flex-wrap"
                 ):
-                    with ui.column().classes("gap-0 flex-1 min-w-[220px] overflow-hidden"):
+                    with ui.column().classes("gap-0.5 flex-1 min-w-[220px] overflow-hidden"):
                         with ui.row().classes("items-center gap-2 flex-wrap"):
-                            ui.badge(m["id"], color="purple").classes("text-[10px] font-mono")
-                            ui.label(m["titulo_gui"]).classes("text-xs font-bold text-slate-100")
-                            ui.label(f"({m['slug']})").classes(
-                                "text-[11px] font-mono text-slate-400"
+                            status_badge(
+                                m["id"],
+                                tone="primary",
+                                extra_classes="text-[10px] py-0.5 px-2 font-mono",
                             )
-                            ui.badge(
+                            ui.label(m["titulo_gui"]).classes("text-xs font-bold sr-heading")
+                            ui.label(f"({m['slug']})").classes(
+                                "text-[11px] font-mono sr-muted"
+                            )
+                            status_badge(
                                 "OK" if existe else "PENDIENTE",
-                                color="emerald" if existe else "amber",
-                            ).classes("text-[10px]")
+                                tone="ok" if existe else "warn",
+                                extra_classes="text-[10px] py-0.5 px-2",
+                            )
                         ui.label(m["carpeta"]).classes(
-                            "text-[11px] font-mono text-emerald-300 truncate"
+                            "text-[11px] font-mono sr-primary-text truncate"
                         )
                         if deps:
                             deps_txt = ", ".join(
                                 f"{d['modulo']}/{d['subcarpeta']}" for d in deps
                             )
                             ui.label(f"↳ lee: {deps_txt}").classes(
-                                "text-[10px] text-slate-400 font-mono"
+                                "text-[10px] sr-muted font-mono"
                             )
 
                     with ui.row().classes("items-center gap-1.5 flex-wrap"):
                         sel_gui = ui.select(
                             options=opciones_gui,
                             value=orden_gui_actual,
-                        ).props("dark outlined dense options-dense").classes(
+                        ).props("outlined dense options-dense").classes(
                             "w-24 text-[11px]"
                         )
                         sel_gui.tooltip("Cambiar orden de pestaña (sin mover carpetas)")
@@ -285,8 +285,8 @@ def construir_tab_config(
                                 ejecutar_tarea=ejecutar_tarea,
                                 on_cambio_aplicado=_on_cambio_aplicado,
                             ),
-                        ).props("outline dark color=violet dense").classes(
-                            "text-[11px] px-2"
+                        ).props("outline dense no-caps").classes(
+                            "text-[11px] px-2 sr-border sr-text"
                         ).tooltip("Cambiar posición física (id) con vista previa")
 
                         ui.button(
@@ -298,13 +298,15 @@ def construir_tab_config(
                                 ejecutar_tarea=ejecutar_tarea,
                                 on_cambio_aplicado=_on_cambio_aplicado,
                             ),
-                        ).props("outline dark color=teal dense").classes(
+                        ).props("outline color=secondary dense no-caps").classes(
                             "text-[11px] px-2"
                         ).tooltip("Renombrar carpeta visible (sin alterar slug)")
 
                         ui.button(
                             icon="folder_open",
                             on_click=lambda p=m["ruta"]: abrir_path_so(p, True, ui.notify),
-                        ).props("flat dark color=amber dense").tooltip(f"Abrir {m['carpeta']}")
+                        ).props("flat dense").classes("sr-primary-text").tooltip(
+                            f"Abrir {m['carpeta']}"
+                        )
 
     panel_rutas_core()

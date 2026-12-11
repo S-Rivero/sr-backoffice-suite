@@ -8,7 +8,9 @@ import shutil
 from typing import Any, Callable, Dict, List, Optional
 
 from sr_backoffice.core.config_negocio import get_erp_config, get_tiendas
+from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.ui_kit import empty_state, page_header, section_card
 from sr_backoffice.gui.scanners import (
     listar_lotes_nivelacion,
     obtener_ultimo_lote_nivelacion,
@@ -44,9 +46,38 @@ def construir_tab_precios_web(
     ]
     erp_nombre = str(get_erp_config().get("nombre", "ERP")).strip() or "ERP"
 
-    ui.label(
-        f"Actualización Unificada de Listas de Precios Web ({nombres_tiendas}):"
-    ).classes("text-sm font-bold text-violet-300 mt-1")
+    page_header(
+        emoji="🏷️",
+        titulo="Nivelación de Precios Web",
+        subtitulo=(
+            f"Actualización unificada de listas de precios ({nombres_tiendas}), "
+            "comparativa multitienda e importables masivos por lote."
+        ),
+        periodo_badge=("Por lotes", "info"),
+        folder_buttons=[
+            (
+                "Entrada Lotes",
+                "folder_open",
+                lambda: abrir_path_so(
+                    get_path("nivelacion_precios", "1_Entrada_Lotes"), True, ui.notify
+                ),
+            ),
+            (
+                "Resultados",
+                "folder_special",
+                lambda: abrir_path_so(
+                    get_path("nivelacion_precios", "2_Resultados"), True, ui.notify
+                ),
+            ),
+            (
+                "Maestro",
+                "folder",
+                lambda: abrir_path_so(
+                    get_path("nivelacion_precios", "3_Maestro"), True, ui.notify
+                ),
+            ),
+        ],
+    )
 
     def _lp_listar_lotes() -> List[str]:
         try:
@@ -62,23 +93,21 @@ def construir_tab_precios_web(
             state["lp_lote_sel"] = lotes_init[-1]
 
     # Card 1: Gestión de Lotes & Maestro
-    with ui.card().classes(
-        "bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col gap-3 shadow-md"
-    ):
+    with section_card("p-4"):
         ui.label("📁 1. Crear Nuevo Lote / Maestro de Configuración").classes(
-            "font-bold text-slate-100 text-sm"
+            "font-bold sr-heading text-sm"
         )
-        with ui.row().classes("w-full items-center gap-3"):
+        with ui.row().classes("w-full items-center gap-3 flex-wrap"):
             ui.input(
                 label="Nombre del Nuevo Lote (ej. L76_2026-11)",
                 value=state["lp_nuevo_lote"],
                 on_change=lambda e: state.update({"lp_nuevo_lote": e.value}),
-            ).props("dense dark outlined").classes("flex-1 text-xs")
+            ).props("dense outlined").classes("flex-1 min-w-[220px] text-xs")
             ui.checkbox(
                 "Copiar Plantilla Lista Nueva",
                 value=state["lp_copiar_plantilla"],
                 on_change=lambda e: state.update({"lp_copiar_plantilla": e.value}),
-            ).props("dark dense").classes("text-xs")
+            ).props("dense").classes("text-xs sr-text")
 
         with ui.row().classes("w-full gap-2 flex-wrap"):
 
@@ -107,11 +136,6 @@ def construir_tab_precios_web(
                 except Exception as ex:
                     ui.notify(f"Error al crear lote: {ex}", type="negative")
 
-            def abrir_maestro_dir() -> None:
-                mod_cfg = cargar_modulo_servicio("sr_backoffice.nivelacion_precios.cfg_maestro")
-                mod_cfg.asegurar_directorios()
-                abrir_path_so(mod_cfg.dir_maestro(), True, ui.notify)
-
             def abrir_maestro_excel() -> None:
                 mod_cfg = cargar_modulo_servicio("sr_backoffice.nivelacion_precios.cfg_maestro")
                 p = mod_cfg.generar_maestro_equivalencias(sobrescribir=False)
@@ -123,28 +147,23 @@ def construir_tab_precios_web(
                 abrir_path_so(p, False, ui.notify)
 
             ui.button("+ Crear Lote", icon="create_new_folder", on_click=crear_lote_web).props(
-                "dark color=teal dense"
+                "color=secondary dense no-caps"
             ).classes("text-xs font-semibold px-3")
-            ui.button("📂 Carpeta 3_Maestro", on_click=abrir_maestro_dir).props(
-                "outline dark color=violet dense"
-            ).classes("text-xs px-2")
             ui.button("📊 Maestro Excel", on_click=abrir_maestro_excel).props(
-                "outline dark color=amber dense"
-            ).classes("text-xs px-2")
+                "outline dense no-caps"
+            ).classes("text-xs px-2.5 sr-border sr-text")
             ui.button("📄 Plantilla Lista", on_click=abrir_plantilla_excel).props(
-                "outline dark color=teal dense"
-            ).classes("text-xs px-2")
+                "outline dense no-caps"
+            ).classes("text-xs px-2.5 sr-border sr-text")
 
     # Card 2: Ejecución de Nivelación y Exportables
-    with ui.card().classes(
-        "bg-slate-900 border border-slate-800 p-4 rounded-2xl flex flex-col gap-3 hover:border-violet-600 transition-all shadow-md"
-    ):
+    with section_card("p-4"):
         ui.label("🚀 2. Ejecutar Nivelación Unificada y Generar Importables").classes(
-            "font-bold text-slate-100 text-sm"
+            "font-bold sr-heading text-sm"
         )
         ui.label(
             "Grupo 1: Lista c/IVA + Tiendas Base (aislado de ML) → Grupo 2: ML vs (Base + recargo) + bultos TN + comparativa 7 solapas + importables."
-        ).classes("text-xs text-slate-400")
+        ).classes("text-xs sr-muted")
 
         with ui.row().classes("w-full items-center gap-2"):
             sel_lote_lp = ui.select(
@@ -152,7 +171,7 @@ def construir_tab_precios_web(
                 options=lotes_init,
                 value=state.get("lp_lote_sel"),
                 on_change=lambda e: state.update({"lp_lote_sel": e.value}),
-            ).props("dense options-dense dark outlined").classes("flex-1 text-xs")
+            ).props("dense options-dense outlined").classes("flex-1 text-xs")
 
             def refrescar_lotes_lp(seleccionar: Optional[str] = None) -> None:
                 nuevos = _lp_listar_lotes()
@@ -164,26 +183,43 @@ def construir_tab_precios_web(
                     sel_lote_lp.value = nuevos[-1] if nuevos else None
                     state["lp_lote_sel"] = sel_lote_lp.value
                 sel_lote_lp.update()
+                _render_estado_inicial_lp()
 
             ui.button(icon="refresh", on_click=lambda: refrescar_lotes_lp()).props(
-                "outline dark color=teal dense"
-            ).tooltip("Refrescar lista de lotes")
+                "outline dense"
+            ).classes("sr-border sr-text").tooltip("Refrescar lista de lotes")
 
-        lp_status_box = ui.column().classes(
-            "w-full bg-slate-950/70 p-3 rounded-xl border border-slate-800 gap-1"
-        )
-        with lp_status_box:
-            ui.label(
-                'Presioná "Verificar Insumos" para auditar los 4 archivos detectados en el lote.'
-            ).classes("text-xs text-slate-500 italic")
+        lp_status_box = ui.column().classes("w-full gap-1")
+
+        def _render_estado_inicial_lp() -> None:
+            lp_status_box.clear()
+            with lp_status_box:
+                if not sel_lote_lp.options:
+                    empty_state(
+                        icono="sell",
+                        titulo="Aún no existen lotes de nivelación",
+                        descripcion=(
+                            "Creá tu primer lote arriba (ej. L76_2026-11) para generar la estructura "
+                            "de entrada y cargar las listas de precios."
+                        ),
+                    )
+                else:
+                    with ui.column().classes("w-full sr-card-alt p-3"):
+                        ui.label(
+                            'Presioná "Verificar Insumos" para auditar los archivos detectados en el lote seleccionado.'
+                        ).classes("text-xs sr-muted italic")
+
+        _render_estado_inicial_lp()
 
         def verificar_insumos_lp() -> None:
             lote = state.get("lp_lote_sel")
             lp_status_box.clear()
             if not lote:
                 with lp_status_box:
-                    ui.label("No hay ningún lote seleccionado. Creá uno arriba primero.").classes(
-                        "text-xs text-amber-400"
+                    empty_state(
+                        icono="folder_off",
+                        titulo="Ningún lote seleccionado",
+                        descripcion="Creá o seleccioná un lote arriba antes de verificar insumos.",
                     )
                 return
             try:
@@ -196,54 +232,56 @@ def construir_tab_precios_web(
                     permitir_parcial=True,
                 )
                 with lp_status_box:
-                    ui.label(f"Insumos detectados en '{lote}':").classes(
-                        "text-xs font-bold text-teal-300"
-                    )
-                    roles_mostrar = ["LISTA_NUEVA"] + (
-                        list(det.plataformas.keys()) if det.plataformas else codigos_tiendas
-                    )
-                    for rol in roles_mostrar:
-                        p = det.archivos.get(rol)
-                        if p:
-                            ui.label(f"✔ {rol:11s}: {p.name}").classes(
-                                "text-xs text-emerald-400 font-mono"
-                            )
-                        else:
-                            ui.label(f"✖ {rol:11s}: (no encontrado)").classes(
-                                "text-xs text-amber-400 font-mono"
-                            )
-                    for adv in det.advertencias:
-                        ui.label(f"⚠ {adv}").classes("text-xs text-amber-300")
+                    with ui.column().classes("w-full sr-card-alt p-3 gap-1"):
+                        ui.label(f"Insumos detectados en '{lote}':").classes(
+                            "text-xs font-bold sr-primary-text"
+                        )
+                        roles_mostrar = ["LISTA_NUEVA"] + (
+                            list(det.plataformas.keys()) if det.plataformas else codigos_tiendas
+                        )
+                        for rol in roles_mostrar:
+                            p = det.archivos.get(rol)
+                            if p:
+                                ui.label(f"✔ {rol:11s}: {p.name}").classes(
+                                    "text-xs sr-primary-text font-mono"
+                                )
+                            else:
+                                ui.label(f"✖ {rol:11s}: (no encontrado)").classes(
+                                    "text-xs text-amber-500 font-mono"
+                                )
+                        for adv in det.advertencias:
+                            ui.label(f"⚠ {adv}").classes("text-xs text-amber-500")
             except Exception as ex:
                 with lp_status_box:
-                    ui.label(f"⚠ {ex}").classes("text-xs text-rose-400")
+                    with ui.column().classes("w-full sr-card-alt p-3"):
+                        ui.label(f"⚠ {ex}").classes("text-xs text-red-500")
 
         with ui.row().classes("w-full items-center gap-4 flex-wrap"):
             ui.checkbox(
                 "Simulación (--dry-run)",
                 value=state["lp_dry_run"],
                 on_change=lambda e: state.update({"lp_dry_run": e.value}),
-            ).props("dark dense").classes("text-xs")
+            ).props("dense").classes("text-xs sr-text")
             ui.checkbox(
                 "Permitir parcial",
                 value=state["lp_permitir_parcial"],
                 on_change=lambda e: state.update({"lp_permitir_parcial": e.value}),
-            ).props("dark dense").classes("text-xs")
+            ).props("dense").classes("text-xs sr-text")
             ui.checkbox(
                 "Usar más reciente si hay colisión",
                 value=state["lp_usar_mas_reciente"],
                 on_change=lambda e: state.update({"lp_usar_mas_reciente": e.value}),
-            ).props("dark dense").classes("text-xs")
+            ).props("dense").classes("text-xs sr-text")
 
         with ui.row().classes(
-            "w-full items-center justify-between bg-slate-950/60 px-3 py-2 rounded-xl border border-amber-500/30"
+            "w-full items-center justify-between sr-card-alt px-3 py-2 flex-wrap gap-2"
         ):
             ui.switch(
                 "Incorporar Ajustes Manuales (Combos / Alertas)",
                 value=state["lp_aplicar_ajustes"],
                 on_change=lambda e: state.update({"lp_aplicar_ajustes": e.value}),
-            ).props("dark dense color=amber").classes("text-xs font-semibold text-amber-300")
-            ui.label("OFF = ignora Ajustes_Manuales.xlsx").classes("text-[11px] text-slate-400")
+            ).props("dense color=warning").classes("text-xs font-semibold sr-heading")
+            ui.label("OFF = ignora Ajustes_Manuales.xlsx").classes("text-[11px] sr-muted")
 
         def run_actualizar_precios_web() -> bool:
             lote = state.get("lp_lote_sel")
@@ -259,9 +297,9 @@ def construir_tab_precios_web(
             )
             return True
 
-        with ui.row().classes("w-full gap-2"):
+        with ui.row().classes("w-full gap-2 flex-wrap"):
             ui.button("🔍 Verificar Insumos", on_click=verificar_insumos_lp).props(
-                "outline dark color=teal dense"
+                "outline color=secondary dense no-caps"
             ).classes("text-xs px-3")
             ui.button(
                 "Ejecutar Actualización Precios Web",
@@ -270,7 +308,7 @@ def construir_tab_precios_web(
                     f"Precios Web ({state.get('lp_lote_sel') or '-'})",
                     run_actualizar_precios_web,
                 ),
-            ).props("dark color=primary dense").classes("flex-1 text-xs font-bold")
+            ).props("color=primary dense no-caps").classes("flex-1 text-xs font-bold")
 
         with ui.row().classes("w-full gap-2 flex-wrap mt-1"):
 
@@ -317,24 +355,14 @@ def construir_tab_precios_web(
                         type="warning",
                     )
 
-            ui.button("📥 Abrir Entrada Lote", on_click=abrir_entrada_lote_lp).props(
-                "outline dark color=teal dense"
-            ).classes("text-xs px-2")
-            ui.button("📤 Abrir Resultados Lote", on_click=abrir_resultados_lote_lp).props(
-                "outline dark color=teal dense"
-            ).classes("text-xs px-2")
-            ui.button(
-                "📊 Abrir Comparativa Excel",
-                on_click=lambda: _abrir_archivo_lote_lp("comparativa"),
-            ).props("outline dark color=amber dense").classes("text-xs px-2")
-            ui.button(
-                "🗂️ Tabla Conciliadora",
-                on_click=lambda: _abrir_archivo_lote_lp("tabla_conciliadora"),
-            ).props("outline dark color=violet dense").classes("text-xs px-2")
-            ui.button(
-                f"📄 Lista {erp_nombre} Sin IVA",
-                on_click=lambda: _abrir_archivo_lote_lp("lista_web_sin_iva"),
-            ).props("outline dark color=violet dense").classes("text-xs px-2")
-            ui.button("✏️ Ajustes Manuales", on_click=abrir_ajustes_manuales_lp).props(
-                "outline dark color=amber dense"
-            ).classes("text-xs px-2")
+            for lbl_f, fn_f in (
+                ("📥 Entrada Lote", abrir_entrada_lote_lp),
+                ("📤 Resultados Lote", abrir_resultados_lote_lp),
+                ("📊 Comparativa Excel", lambda: _abrir_archivo_lote_lp("comparativa")),
+                ("🗂️ Tabla Conciliadora", lambda: _abrir_archivo_lote_lp("tabla_conciliadora")),
+                (f"📄 Lista {erp_nombre} Sin IVA", lambda: _abrir_archivo_lote_lp("lista_web_sin_iva")),
+                ("✏️ Ajustes Manuales", abrir_ajustes_manuales_lp),
+            ):
+                ui.button(lbl_f, on_click=fn_f).props("outline dense no-caps").classes(
+                    "text-xs px-2.5 sr-border sr-text"
+                )

@@ -21,8 +21,9 @@ _DIR_SRC = Path(__file__).resolve().parents[2]
 if str(_DIR_SRC) not in sys.path:
     sys.path.insert(0, str(_DIR_SRC))
 
-from sr_backoffice.core.paths import listar_modulos  # noqa: E402
+from sr_backoffice.core.paths import get_datos_root, listar_modulos  # noqa: E402
 from sr_backoffice.gui.components import (  # noqa: E402
+    abrir_path_so,
     construir_cabecera,
     construir_panel_consola,
     crear_ejecutor_tareas,
@@ -37,6 +38,11 @@ from sr_backoffice.gui.state import (  # noqa: E402
     crear_estado_inicial,
 )
 from sr_backoffice.gui.tabs import TAB_BUILDERS, construir_tab_config  # noqa: E402
+from sr_backoffice.gui.theme import (  # noqa: E402
+    DEFAULT_THEME_KEY,
+    aplicar_tema,
+    inyectar_estilos_base,
+)
 
 __all__ = [
     "APP_SUBTITLE",
@@ -48,56 +54,161 @@ __all__ = [
     "main",
 ]
 
+# Agrupación de módulos por dominio en la sidebar izquierda (D1)
+_GRUPOS_SIDEBAR: List[Tuple[str, List[str]]] = [
+    ("Finanzas & Fiscal", ["conciliacion_bancaria", "subdiarios_iva", "facturas_proveedores"]),
+    ("E-Commerce", ["analytics_ecommerce", "conciliaciones_mp", "nivelacion_precios"]),
+    ("Operaciones", ["etiquetas_zpl"]),
+]
+
+_EMOJIS_MODULO: Dict[str, str] = {
+    "conciliacion_bancaria": "🏛️",
+    "conciliaciones_mp": "💳",
+    "facturas_proveedores": "🧾",
+    "subdiarios_iva": "⚖️",
+    "analytics_ecommerce": "📊",
+    "nivelacion_precios": "🏷️",
+    "etiquetas_zpl": "📦",
+}
+
+
+def _agrupar_modulos_sidebar(
+    modulos_gui: List[Dict[str, Any]],
+) -> List[Tuple[str, List[Dict[str, Any]]]]:
+    """Agrupa los módulos habilitados disponibles en `TAB_BUILDERS` por dominio."""
+    disponibles = {
+        m["slug"]: m for m in modulos_gui if m["slug"] in TAB_BUILDERS
+    }
+    usados: set[str] = set()
+    grupos: List[Tuple[str, List[Dict[str, Any]]]] = []
+
+    for nombre_grupo, slugs_grupo in _GRUPOS_SIDEBAR:
+        items = [disponibles[s] for s in slugs_grupo if s in disponibles]
+        if items:
+            grupos.append((nombre_grupo, items))
+            usados.update(m["slug"] for m in items)
+
+    restantes = [m for m in modulos_gui if m["slug"] in disponibles and m["slug"] not in usados]
+    if restantes:
+        grupos.append(("Otros", restantes))
+
+    return grupos
+
 
 def construir_interfaz() -> None:
     """Construye el árbol completo de widgets NiceGUI dentro del contexto root."""
     from nicegui import ui
 
-    ui.colors(
-        primary="#7c3aed",
-        secondary="#0d9488",
-        accent="#f59e0b",
-        dark="#0f172a",
-        positive="#10b981",
-        negative="#ef4444",
-    )
-    ui.query("body").style(
-        "background-color: #0f172a; color: #f8fafc; font-family: Inter, Roboto, sans-serif;"
-    )
-
     state = crear_estado_inicial()
-    log_console_ref: Dict[str, Any] = {"log": None, "spinner": None}
+    inyectar_estilos_base()
+    dark_mode_ctrl = ui.dark_mode(value=True)
+    aplicar_tema(state.get("tema_activo", DEFAULT_THEME_KEY), dark_mode_ctrl)
+
+    log_console_ref: Dict[str, Any] = {
+        "log": None,
+        "spinner": None,
+        "progress": None,
+        "status_pill": None,
+        "mini_status": None,
+        "on_periodo_change": [],
+    }
     ejecutar_tarea = crear_ejecutor_tareas(state, log_console_ref)
 
-    construir_cabecera(state)
-
     modulos_gui = listar_modulos(orden="gui", solo_habilitados=True)
+    grupos_sidebar = _agrupar_modulos_sidebar(modulos_gui)
+    modulos_ordenados = [m for _, items in grupos_sidebar for m in items]
 
-    with ui.column().classes("w-full p-6 max-w-[1600px] mx-auto gap-6"):
-        tabs_registrados: List[Tuple[Dict[str, Any], Any]] = []
-        with ui.tabs().classes("w-full border-b border-slate-800 text-slate-300") as tabs:
-            for mod_info in modulos_gui:
+    primer_slug = modulos_ordenados[0]["slug"] if modulos_ordenados else "_config"
+    state["vista_activa"] = primer_slug
+
+    # Sidebar izquierda agrupada por dominio (D1)
+    nav_items: Dict[str, Any] = {}
+    panels_ref: Dict[str, Any] = {"widget": None}
+
+    def _seleccionar_vista(slug_destino: str) -> None:
+        state["vista_activa"] = slug_destino
+        if panels_ref["widget"] is not None:
+            panels_ref["widget"].set_value(slug_destino)
+        for k, btn_nav in nav_items.items():
+            if k == slug_destino:
+                btn_nav.classes(add="sr-nav-item-active")
+            else:
+                btn_nav.classes(remove="sr-nav-item-active")
+
+    drawer = ui.left_drawer(value=True, bordered=False).props(
+        "width=265 breakpoint=960"
+    ).classes("sr-drawer p-3 flex flex-col justify-between")
+
+    construir_cabecera(
+        state,
+        log_console_ref=log_console_ref,
+        drawer=drawer,
+        dark_mode_ctrl=dark_mode_ctrl,
+    )
+
+    with drawer:
+        with ui.column().classes("w-full gap-3"):
+            for nombre_grupo, items in grupos_sidebar:
+                with ui.column().classes("w-full gap-1"):
+                    ui.label(nombre_grupo).classes("sr-nav-group-label")
+                    for mod_info in items:
+                        slug = mod_info["slug"]
+                        emoji = _EMOJIS_MODULO.get(slug, "📁")
+                        mod_id = str(mod_info.get("id", "")).zfill(2)
+                        activo_cls = " sr-nav-item-active" if slug == primer_slug else ""
+
+                        with ui.row().classes(
+                            f"sr-nav-item items-center justify-between gap-2{activo_cls}"
+                        ) as item_row:
+                            with ui.row().classes("items-center gap-2 min-w-0"):
+                                ui.label(emoji).classes("text-base leading-none")
+                                ui.label(mod_info["tab_gui"]).classes(
+                                    "text-xs truncate"
+                                )
+                            ui.label(mod_id).classes("sr-nav-id")
+
+                        item_row.on("click", lambda _, s=slug: _seleccionar_vista(s))
+                        nav_items[slug] = item_row
+
+        # Bloque inferior fijo: Sistema
+        with ui.column().classes("w-full gap-1.5 pt-3 border-t sr-border"):
+            ui.label("Sistema").classes("sr-nav-group-label")
+
+            cfg_activo_cls = " sr-nav-item-active" if primer_slug == "_config" else ""
+            with ui.row().classes(
+                f"sr-nav-item items-center justify-between gap-2{cfg_activo_cls}"
+            ) as cfg_row:
+                with ui.row().classes("items-center gap-2"):
+                    ui.label("⚙️").classes("text-base leading-none")
+                    ui.label("Configuración & Rutas").classes("text-xs")
+            cfg_row.on("click", lambda _: _seleccionar_vista("_config"))
+            nav_items["_config"] = cfg_row
+
+            ui.button(
+                "📂 Abrir datos/",
+                on_click=lambda: abrir_path_so(get_datos_root(), True, ui.notify),
+            ).props("outline dense no-caps").classes(
+                "w-full text-xs mt-1 sr-border sr-text"
+            )
+
+    # Workspace central (100% del ancho disponible, consola abajo)
+    with ui.column().classes("w-full p-5 max-w-[1440px] mx-auto gap-4"):
+        with ui.tab_panels(value=primer_slug).props("animated=false").classes(
+            "w-full bg-transparent p-0"
+        ) as tab_panels:
+            panels_ref["widget"] = tab_panels
+
+            for mod_info in modulos_ordenados:
                 slug = mod_info["slug"]
-                if slug not in TAB_BUILDERS:
-                    continue
-                tab_widget = ui.tab(mod_info["tab_gui"], icon=mod_info["icono_gui"])
-                tabs_registrados.append((mod_info, tab_widget))
-            tab_cfg = ui.tab("Configuración & Rutas", icon="settings")
+                builder = TAB_BUILDERS[slug]
+                with ui.tab_panel(slug).classes("p-0 gap-4"):
+                    builder(state, ejecutar_tarea, log_console_ref)
 
-        primer_tab = tabs_registrados[0][1] if tabs_registrados else tab_cfg
+            with ui.tab_panel("_config").classes("p-0 gap-4"):
+                construir_tab_config(state, ejecutar_tarea, log_console_ref)
 
-        with ui.row().classes("w-full gap-6 items-start"):
-            with ui.column().classes("w-full lg:w-[55%] gap-4"):
-                with ui.tab_panels(tabs, value=primer_tab).classes("w-full bg-transparent p-0"):
-                    for mod_info, tab_widget in tabs_registrados:
-                        builder = TAB_BUILDERS[mod_info["slug"]]
-                        with ui.tab_panel(tab_widget).classes("p-0 gap-4"):
-                            builder(state, ejecutar_tarea, log_console_ref)
-
-                    with ui.tab_panel(tab_cfg).classes("p-0 gap-4"):
-                        construir_tab_config(state, ejecutar_tarea, log_console_ref)
-
-            construir_panel_consola(log_console_ref)
+    # Drawer inferior plegable y colapsable (D2)
+    construir_panel_consola(log_console_ref, state=state)
 
 
 def _parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:

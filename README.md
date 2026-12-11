@@ -2,8 +2,19 @@
 
 Suite modular de automatización administrativa y financiera (*Operaciones, Finanzas & E-Commerce*) construida en Python y NiceGUI. Cubre conciliaciones bancarias multientidad, conciliación de billeteras digitales y tiendas e-commerce, procesamiento de facturas PDF de proveedores, subdiarios fiscales (ARCA vs ERP corporativo), análisis de contribución marginal e ingresos e-commerce, nivelación de precios web y conversión de etiquetas térmicas ZPL.
 
-> **Versión:** `v0.1.0` — 7/7 módulos parametrizados con configuración declarativa de negocio, 7 datasets DEMO sintéticos validados `$0.00` y blindaje automático anti-fugas (`0` leaks).  
-> **Nota visual:** las capturas definitivas de pantalla y el GIF interactivo se incorporarán tras el rediseño de interfaz previsto para `v0.2.0`.
+> **Versión:** `v0.2.0` — Interfaz NiceGUI rediseñada (sidebar por dominio, consola inferior plegable y 4 paletas Dark/Light en vivo), 7/7 módulos parametrizados con configuración declarativa de negocio, 7 datasets DEMO sintéticos validados `$0.00` y blindaje automático anti-fugas (`0` leaks).
+
+---
+
+## Vista Previa (`Carbon Emerald` · Modo DEMO)
+
+![Ejecución en vivo de conciliación bancaria DEMO](docs/assets/demo_conciliacion.gif)
+
+| Conciliación Bancaria (Sidebar + Matriz + Consola) | Analytics E-Commerce (Contribución Marginal) | Subdiarios IVA (ARCA vs ERP) |
+| :---: | :---: | :---: |
+| ![Conciliación Bancaria Dark](docs/assets/01_bancos_dark.png) | ![Analytics E-Commerce Dark](docs/assets/02_analytics_dark.png) | ![Subdiarios IVA Dark](docs/assets/03_subdiarios_dark.png) |
+
+> La interfaz incluye selector en vivo **🎨 Tema** en la cabecera con 4 paletas: **Carbon Emerald** (Dark — Default), **Obsidian Indigo** (Dark), **Slate Violet** (Dark) y **Daylight Slate** (Light).
 
 ---
 
@@ -40,10 +51,10 @@ sr-backoffice-suite/
 │   │   ├── __main__.py                  # CLI unificada: `python -m sr_backoffice {gui,sync,list,run}`
 │   │   ├── core/                        # Rutas dinámicas, config_negocio, sync 2 fases, Decimal, Excel, Golden Master
 │   │   ├── services/                    # `TaskRunner`, `ServiceResult` y catálogo tipado (30 servicios)
-│   │   ├── gui/                         # Interfaz modular NiceGUI (`app`, `state`, `scanners`, `components/`, `tabs/`)
+│   │   ├── gui/                         # Interfaz modular NiceGUI (`app`, `theme`, `state`, `scanners`, `components/`, `tabs/`)
 │   │   └── <7 módulos de negocio>/      # Motores operativos M1..M7 100% parametrizados
 │   ├── examples/                        # 7 datasets DEMO sintéticos (`input/` y `expected/`, paridad $0.00)
-│   └── tests/                           # Suite pytest aislada en `tmp_path` (64 tests, 7/7 blindados)
+│   └── tests/                           # Suite pytest aislada en `tmp_path` (67 tests, 7/7 blindados)
 ├── datos/                               # Almacenamiento vertical operativo (ignorado por Git salvo `.gitkeep`)
 │   ├── 01_Conciliacion_Bancaria/        # `1_Entrada/<banco>`, `2_Resultados/`
 │   ├── 02_Conciliaciones_MP/            # `1_Entrada/*`, `2_Resultados/{tiendas,billetera_mp,envios,varios}`
@@ -54,7 +65,8 @@ sr-backoffice-suite/
 │   ├── 07_Conversor_Etiquetas_ZPL/      # `1_Entrada/`, `2_Resultados/`
 │   └── 99_Sistema_No_Tocar/             # Carpeta técnica aislada (`_cache/<slug>/`, metadata interna)
 └── docs/
-    ├── decisions/                       # Registro de decisiones arquitectónicas (`DEC-001`..`DEC-007`)
+    ├── assets/                          # Capturas Dark Mode y GIF DEMO (`0` leaks)
+    ├── decisions/                       # Registro de decisiones arquitectónicas (`DEC-001`..`DEC-008`)
     └── case-studies/                    # Casos de estudio curados
 ```
 
@@ -92,7 +104,7 @@ python -m pip install --no-deps -e ./app
 # Diagnóstico determinista de la GUI (imports 31/31, rutas y escaneadores sin levantar servidor)
 python -m sr_backoffice gui --check
 
-# Suite completa de tests automatizados (64 tests en tmp_path, 7/7 DEMO $0.00 y 0 leaks)
+# Suite completa de tests automatizados (67 tests en tmp_path, 7/7 DEMO $0.00 y 0 leaks)
 python -m pytest app/tests -v
 
 # Inspeccionar rutas efectivas resueltas en caliente
@@ -123,7 +135,7 @@ python -m sr_backoffice run <service_id> --mes 01 --anio 2026 --arg clave=valor
 
 ## Calidad, Pruebas y Blindaje
 
-- **64 pruebas automatizadas (`pytest`):** ejecutadas 100% en `tmp_path` sin tocar `datos/` ni archivos productivos.
+- **67 pruebas automatizadas (`pytest`):** ejecutadas 100% en `tmp_path` sin tocar `datos/` ni archivos productivos.
 - **7/7 datasets DEMO sintéticos (`app/examples/`):** validados extremo a extremo con `core/golden_master.py` a tolerancia `$0.00` / 0 diferencias en modo público (`app/config/negocio.json`), más pruebas dedicadas de parametrización custom vía `SR_NEGOCIO_FILE`.
 - **Blindaje anti-fugas (`app/tests/test_sanitizacion_publica.py`):** auditoría permanente sobre los **7/7 módulos**, sus datasets DEMO, tabs GUI, scripts, configuración y documentación (`0` fugas).
 
@@ -134,5 +146,5 @@ python -m sr_backoffice run <service_id> --mes 01 --anio 2026 --arg clave=valor
 - [AI_WORKFLOW.md](AI_WORKFLOW.md) — Metodología viva de ingeniería asistida por IA (ciclo de 2 sesiones, salvaguardas y gobernanza).
 - [AGENTS.md](AGENTS.md) — Reglas arquitectónicas, invariantes de dominio y comandos obligatorios para agentes y colaboradores.
 - [CHANGELOG.md](CHANGELOG.md) — Historial de versiones (*Keep a Changelog* + *SemVer*).
-- [docs/decisions/README.md](docs/decisions/README.md) — Registro de decisiones arquitectónicas (`DEC-001` a `DEC-007`).
+- [docs/decisions/README.md](docs/decisions/README.md) — Registro de decisiones arquitectónicas (`DEC-001` a `DEC-008`).
 - [docs/case-studies/README.md](docs/case-studies/README.md) — Vitrina curada de casos de estudio técnicos.

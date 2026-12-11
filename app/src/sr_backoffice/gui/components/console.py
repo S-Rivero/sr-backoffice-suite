@@ -1,18 +1,13 @@
 """
-SR BackOffice Suite — Consola de Ejecución en Vivo y Orquestador de Tareas Async.
+SR BackOffice Suite — Consola de Ejecución en Vivo (Drawer Inferior Plegable)
+y Orquestador de Tareas Async sobre `TaskRunner`.
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable, Coroutine, Dict
+from typing import Any, Callable, Coroutine, Dict, Optional
 
-from sr_backoffice.core.paths import (
-    get_datos_root,
-    get_external_path,
-    get_module_dir,
-    get_path,
-)
-from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.ui_kit import actualizar_status_badge
 from sr_backoffice.services.runner import ServiceResult, TaskRunner
 
 
@@ -50,19 +45,50 @@ def crear_ejecutor_tareas(
             )
 
         state["ejecutando"] = True
+        periodo_str = f"{state['mes']}/{state['anio']}"
+
         spinner_w = log_console_ref.get("spinner")
+        progress_w = log_console_ref.get("progress")
         log_w = log_console_ref.get("log")
+        status_pill = log_console_ref.get("status_pill")
+        mini_status = log_console_ref.get("mini_status")
+        set_colapsada = log_console_ref.get("set_colapsada")
+
+        # Auto-expandir consola al iniciar una tarea
+        if callable(set_colapsada):
+            try:
+                set_colapsada(False)
+            except Exception:
+                pass
+
         if spinner_w is not None:
             spinner_w.classes(remove="hidden")
+        if progress_w is not None:
+            progress_w.classes(remove="hidden")
+
+        actualizar_status_badge(
+            status_pill,
+            f"Ejecutando: {nombre} ({periodo_str})",
+            tone="primary",
+        )
+        if mini_status is not None:
+            mini_status.text = f"Ejecutando: {nombre} ({periodo_str})..."
+
         if log_w is not None:
             log_w.push("\n====================================================")
-            log_w.push(f"  INICIANDO TAREA: {nombre} ({state['mes']}/{state['anio']})")
+            log_w.push(f"  INICIANDO TAREA: {nombre} ({periodo_str})")
             log_w.push("====================================================")
 
         def _push_log(linea: str) -> None:
             if log_w is not None:
                 try:
                     log_w.push(linea)
+                except Exception:
+                    pass
+            limpia = linea.strip()
+            if limpia and mini_status is not None:
+                try:
+                    mini_status.text = limpia[:100] + ("…" if len(limpia) > 100 else "")
                 except Exception:
                     pass
 
@@ -74,11 +100,26 @@ def crear_ejecutor_tareas(
                 on_log=_push_log,
                 **kwargs,
             )
+            estado_txt = "OK" if res.ok else ("ERROR" if res.error else "AVISO")
+            tone_final = "ok" if res.ok else ("error" if res.error else "warn")
+
             if log_w is not None:
-                estado_txt = "OK" if res.ok else ("ERROR" if res.error else "AVISO")
                 log_w.push(
                     f"--- [{estado_txt}] {res.titulo} | {res.duracion_seg:.2f}s ---"
                 )
+
+            resumen_pill = (
+                f"Última: {nombre} ({periodo_str} · {estado_txt} · {res.duracion_seg:.1f}s)"
+            )
+            state["ultima_tarea"] = {
+                "nombre": nombre,
+                "periodo": periodo_str,
+                "estado": estado_txt,
+                "duracion_seg": res.duracion_seg,
+            }
+            actualizar_status_badge(status_pill, resumen_pill, tone=tone_final)
+            if mini_status is not None:
+                mini_status.text = f"[{estado_txt}] {nombre} ({res.duracion_seg:.2f}s)"
 
             if res.error == "CONCURRENT_TASK_REJECTED":
                 ui.notify(res.resumen, type="warning")
@@ -86,7 +127,7 @@ def crear_ejecutor_tareas(
                 ui.notify(f"Error en {nombre}: {res.error}", type="negative")
             elif not res.ok:
                 ui.notify(
-                    f"No se encontraron insumos para el período {state['mes']}/{state['anio']}. Verifique el selector de Período.",
+                    f"No se encontraron insumos para el período {periodo_str}. Verifique el selector de Período.",
                     type="warning",
                     icon="warning",
                     duration=5000,
@@ -102,100 +143,100 @@ def crear_ejecutor_tareas(
             state["ejecutando"] = False
             if spinner_w is not None:
                 spinner_w.classes(add="hidden")
+            if progress_w is not None:
+                progress_w.classes(add="hidden")
 
     return ejecutar_tarea
 
 
-def construir_panel_consola(log_console_ref: Dict[str, Any]) -> None:
-    """Construye la columna derecha con la consola de logs en vivo y accesos rápidos a carpetas."""
+def construir_panel_consola(
+    log_console_ref: Dict[str, Any],
+    state: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Construye el drawer inferior plegable y colapsable con la consola de logs en vivo."""
     from nicegui import ui
 
-    with ui.column().classes("w-full lg:w-[42%] gap-4 sticky top-4"):
-        with ui.card().classes(
-            "w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col"
-        ):
-            with ui.row().classes("w-full items-center justify-between mb-2"):
-                with ui.row().classes("items-center gap-2"):
-                    ui.icon("terminal", color="teal", size="22px")
+    colapsada_inicial = bool(state.get("consola_colapsada", False)) if state else False
+    estado_drawer = {"colapsada": colapsada_inicial}
+
+    with ui.footer(elevated=False).classes("sr-footer p-0"):
+        with ui.column().classes("w-full gap-0"):
+            # Barra de progreso indeterminada (visible solo mientras corre una tarea)
+            progress_bar = ui.linear_progress(show_value=False).props(
+                "indeterminate color=primary size=3px"
+            ).classes("w-full hidden")
+
+            # Cabecera de la consola (clickeable para colapsar / expandir)
+            with ui.row().classes(
+                "w-full items-center justify-between px-4 py-2 gap-3"
+            ):
+                with ui.row().classes("items-center gap-2 flex-1 min-w-0 cursor-pointer") as hdr_left:
+                    chevron_ico = ui.icon(
+                        "expand_less" if estado_drawer["colapsada"] else "expand_more",
+                        size="20px",
+                    ).classes("sr-muted")
+                    ui.icon("terminal", color="primary", size="18px")
                     ui.label("Consola de Ejecución en Vivo").classes(
-                        "font-bold text-slate-200 text-sm"
+                        "font-bold sr-heading text-xs whitespace-nowrap"
                     )
-                    spinner_run = ui.spinner("dots", size="md", color="primary").classes(
+                    spinner_run = ui.spinner("dots", size="sm", color="primary").classes(
                         "hidden"
                     )
-                with ui.row().classes("gap-1"):
-                    ui.button(
-                        "Limpiar Logs",
-                        icon="cleaning_services",
-                        on_click=lambda: log_console.clear(),
-                    ).props("flat dense dark text-color=slate-400").classes("text-xs")
+                    mini_status = ui.label("Listo para ejecutar procesos.").classes(
+                        "text-xs sr-muted truncate ml-2"
+                    )
 
-            log_console = ui.log(max_lines=1000).classes(
-                "w-full h-[540px] bg-slate-950 text-emerald-400 font-mono text-xs p-3 rounded-xl border border-slate-800"
-            )
+                with ui.row().classes("items-center gap-1.5 flex-nowrap"):
+                    btn_limpiar = ui.button(
+                        "Limpiar",
+                        icon="cleaning_services",
+                    ).props("flat dense no-caps").classes("text-xs sr-muted")
+
+                    btn_toggle = ui.button(
+                        "Expandir" if estado_drawer["colapsada"] else "Colapsar",
+                        icon="keyboard_arrow_up"
+                        if estado_drawer["colapsada"]
+                        else "keyboard_arrow_down",
+                    ).props("outline dense no-caps").classes("text-xs px-2.5 sr-border sr-text")
+
+            # Cuerpo colapsable del log
+            log_wrapper = ui.column().classes("w-full px-4 pb-3 pt-0 gap-0")
+            if estado_drawer["colapsada"]:
+                log_wrapper.classes(add="hidden")
+
+            with log_wrapper:
+                log_console = ui.log(max_lines=1000).classes(
+                    "w-full h-[185px] sr-log text-xs p-3"
+                )
+
+            def _set_colapsada(colapsar: bool) -> None:
+                estado_drawer["colapsada"] = bool(colapsar)
+                if state is not None:
+                    state["consola_colapsada"] = estado_drawer["colapsada"]
+                if estado_drawer["colapsada"]:
+                    log_wrapper.classes(add="hidden")
+                    chevron_ico.name = "expand_less"
+                    btn_toggle.text = "Expandir"
+                    btn_toggle.props("icon=keyboard_arrow_up")
+                else:
+                    log_wrapper.classes(remove="hidden")
+                    chevron_ico.name = "expand_more"
+                    btn_toggle.text = "Colapsar"
+                    btn_toggle.props("icon=keyboard_arrow_down")
+
+            def _toggle() -> None:
+                _set_colapsada(not estado_drawer["colapsada"])
+
+            def _limpiar() -> None:
+                log_console.clear()
+                mini_status.text = "Consola limpia."
+
+            hdr_left.on("click", lambda _: _toggle())
+            btn_toggle.on_click(_toggle)
+            btn_limpiar.on_click(_limpiar)
+
             log_console_ref["log"] = log_console
             log_console_ref["spinner"] = spinner_run
-
-            # Accesos rápidos a carpetas al pie de la consola
-            with ui.row().classes(
-                "w-full items-center justify-between bg-slate-800/60 p-3 rounded-xl border border-slate-700 mt-3 flex-wrap gap-2"
-            ):
-                ui.label("Accesos a Carpetas:").classes(
-                    "text-xs font-semibold text-slate-300"
-                )
-                with ui.row().classes("gap-2 flex-wrap"):
-                    ui.button(
-                        "Datos (Raíz)",
-                        icon="folder_open",
-                        on_click=lambda: abrir_path_so(get_datos_root(), True, ui.notify),
-                    ).props("outline dark color=teal dense").classes("text-xs px-2 py-1")
-
-                    ui.button(
-                        "Bancos (Res.)",
-                        icon="account_balance",
-                        on_click=lambda: abrir_path_so(
-                            get_path("conciliacion_bancaria", "resultados"),
-                            True,
-                            ui.notify,
-                        ),
-                    ).props("outline dark color=teal dense").classes("text-xs px-2 py-1")
-
-                    ui.button(
-                        "MP (Res.)",
-                        icon="account_balance_wallet",
-                        on_click=lambda: abrir_path_so(
-                            get_path("conciliaciones_mp", "2_Resultados"), True, ui.notify
-                        ),
-                    ).props("outline dark color=teal dense").classes("text-xs px-2 py-1")
-
-                    ui.button(
-                        "Proveedores",
-                        icon="receipt_long",
-                        on_click=lambda: abrir_path_so(
-                            get_module_dir("facturas_proveedores"), True, ui.notify
-                        ),
-                    ).props("outline dark color=violet dense").classes("text-xs px-2 py-1")
-
-                    ui.button(
-                        "Archivo Prov.",
-                        icon="folder_special",
-                        on_click=lambda: abrir_path_so(
-                            get_external_path("PROV_ARCHIVE_DIR"), True, ui.notify
-                        ),
-                    ).props("outline dark color=violet dense").classes("text-xs px-2 py-1")
-
-                    ui.button(
-                        "Precios Web",
-                        icon="sell",
-                        on_click=lambda: abrir_path_so(
-                            get_path("nivelacion_precios", "resultados"), True, ui.notify
-                        ),
-                    ).props("outline dark color=violet dense").classes("text-xs px-2 py-1")
-
-                    ui.button(
-                        "Backups",
-                        icon="inventory_2",
-                        on_click=lambda: abrir_path_so(
-                            get_datos_root() / "99_Backups", True, ui.notify
-                        ),
-                    ).props("outline dark color=amber dense").classes("text-xs px-2 py-1")
+            log_console_ref["progress"] = progress_bar
+            log_console_ref["mini_status"] = mini_status
+            log_console_ref["set_colapsada"] = _set_colapsada

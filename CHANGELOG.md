@@ -10,6 +10,23 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ---
 
+## [0.2.0] - 2026-12-11
+
+Rediseño visual y ergonómico integral de la interfaz gráfica NiceGUI (`U1`): sidebar izquierda agrupada por dominio, consola inferior plegable estilo IDE, sistema de diseño con 4 paletas en vivo (Dark + Light), período global con navegación rápida por mes anterior y assets visuales DEMO públicos (`0` leaks).
+
+### Added
+- **Design System y selector de 4 paletas en vivo (`gui/theme.py` y `gui/components/ui_kit.py`):** tokens CSS `--sr-*`, sincronización con `ui.dark_mode()` y catálogo oficial de 4 paletas (`carbon_emerald` default, `obsidian_indigo`, `slate_violet`, `daylight_slate` Light), más componentes reutilizables `page_header()`, `section_card()`, `status_badge()` y `empty_state()` (ver [DEC-008](docs/decisions/DEC-008-rediseño-visual-nicegui-y-temas.md)).
+- **Navegación lateral agrupada y consola inferior plegable:** `ui.left_drawer` colapsable agrupada por dominio (*Finanzas & Fiscal*, *E-Commerce*, *Operaciones*, *Sistema* con acceso global `📂 Abrir datos/`) y drawer inferior `ui.footer` con barra de progreso indeterminada, resumen de última línea y auto-expansión al ejecutar tareas vía `TaskRunner`.
+- **Cabecera operativa mejorada (`gui/components/header.py`, `gui/state.py`):** badge de entorno/ERP activo (`<ERP> · v0.2.0`), pill inequívoca de estado de `TaskRunner`, selector de Período compacto con flechas `◀` / `▶` (`desplazar_periodo()`) y período inicial calculado automáticamente en el **mes anterior** (`calcular_periodo_mes_anterior()`).
+- **Assets públicos DEMO en `docs/assets/`:** 3 capturas HD (`1440×900`) en Dark Mode (`Carbon Emerald`) y 1 GIF de ejecución en vivo generados en modo DEMO limpio (`SR_NEGOCIO_FILE=app/config/negocio.json`, `0` leaks).
+- **Nuevas pruebas unitarias en `app/tests/test_gui_check.py`:** verificación del catálogo de 4 paletas, tokens `--sr-*`, default `carbon_emerald`, cálculo de período mes anterior (incluido borde enero → diciembre) y `desplazar_periodo()` (total: 67 pruebas automatizadas).
+
+### Changed
+- **Homologación visual de las 8 pestañas y diálogos (`gui/tabs/*`, `gui/components/config_dialogs.py`):** migración completa a `ui_kit.py` y variables `--sr-*` con contraste validado en Dark y Light Mode, badges contextuales de período (`Período Global`, `Usa rango propio`, `Por lotes`, `Sin período`), accesos a carpetas contextuales en cabecera (retirando los 7 botones hardcodeados del pie de la consola) y *empty states* limpios en Bancos, Precios Web y Etiquetas ZPL.
+- **Subtítulo y contador dinámicos en Bancos (`gui/tabs/tab_bancos.py`):** reemplazo del listado fijo de 4 entidades por las entidades habilitadas dinámicamente desde `config_negocio.py`.
+
+---
+
 ## [0.1.0] - 2026-12-09
 
 Primera versión pública consolidada de **SR BackOffice Suite** (*Operaciones, Finanzas & E-Commerce*) con los **7/7 módulos parametrizados**, configuración declarativa dual (`entorno*.json` + `negocio*.json`), estructura UX Propuesta 1, 7 datasets DEMO validados `$0.00` y blindaje automático anti-fugas (`0` leaks).

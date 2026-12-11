@@ -1,48 +1,195 @@
 """
-SR BackOffice Suite — Cabecera Principal y Selector Global de Período.
+SR BackOffice Suite — Cabecera Principal, Selector de Período, Estado y Selector de Temas.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Callable, Dict, List, Optional
 
+from sr_backoffice.core.config_negocio import get_erp_config
+from sr_backoffice.gui.components.ui_kit import status_badge
 from sr_backoffice.gui.state import (
     APP_SUBTITLE,
     APP_TITLE,
+    APP_VERSION,
     OPCIONES_ANIO,
     OPCIONES_MES,
+    desplazar_periodo,
+)
+from sr_backoffice.gui.theme import (
+    DEFAULT_THEME_KEY,
+    THEME_ORDER,
+    THEMES,
+    aplicar_tema,
 )
 
 
-def construir_cabecera(state: Dict[str, Any]) -> None:
-    """Construye la cabecera superior con branding base y selector global de período."""
+def _notificar_cambio_periodo(
+    state: Dict[str, Any],
+    log_console_ref: Optional[Dict[str, Any]],
+) -> None:
+    if not log_console_ref:
+        return
+    callbacks: List[Callable[[str, str], Any]] = log_console_ref.get("on_periodo_change", [])
+    mes = str(state["mes"])
+    anio = str(state["anio"])
+    for cb in callbacks:
+        try:
+            cb(mes, anio)
+        except Exception:
+            pass
+
+
+def construir_cabecera(
+    state: Dict[str, Any],
+    log_console_ref: Optional[Dict[str, Any]] = None,
+    drawer: Any = None,
+    dark_mode_ctrl: Any = None,
+) -> None:
+    """Construye la cabecera superior con menú sidebar, branding, pill de estado, período y temas."""
     from nicegui import ui
 
-    with ui.header().classes(
-        "bg-slate-900 border-b border-slate-800 px-6 py-3 items-center justify-between shadow-md"
+    try:
+        erp_nombre = str(get_erp_config().get("nombre") or "ERP").strip()
+    except Exception:
+        erp_nombre = "ERP"
+
+    opciones_anio_eff = list(OPCIONES_ANIO)
+    if str(state["anio"]) not in opciones_anio_eff:
+        opciones_anio_eff.append(str(state["anio"]))
+        opciones_anio_eff.sort()
+
+    with ui.header(elevated=False).classes(
+        "sr-header px-4 py-2.5 items-center justify-between gap-3 flex-wrap"
     ):
-        with ui.row().classes("items-center gap-3"):
-            ui.icon("space_dashboard", size="32px", color="primary")
-            with ui.column().classes("gap-0"):
-                ui.label(APP_TITLE).classes(
-                    "text-xl font-extrabold tracking-wider text-violet-400"
+        # Izquierda: botón hamburguesa + branding + badge ERP/versión
+        with ui.row().classes("items-center gap-2.5"):
+            if drawer is not None:
+                ui.button(
+                    icon="menu",
+                    on_click=drawer.toggle,
+                ).props("flat round dense").classes("sr-text").tooltip(
+                    "Colapsar / expandir navegación"
                 )
-                ui.label(APP_SUBTITLE).classes("text-xs text-slate-400")
 
-        with ui.row().classes(
-            "items-center gap-4 bg-slate-800/80 px-4 py-2 rounded-xl border border-slate-700"
-        ):
-            ui.icon("calendar_month", size="20px", color="teal")
-            ui.label("Período:").classes("text-sm font-semibold text-slate-300")
+            ui.icon("space_dashboard", size="28px", color="primary")
+            with ui.column().classes("gap-0 leading-tight"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.label(APP_TITLE).classes(
+                        "text-base font-extrabold tracking-wide sr-heading"
+                    )
+                    status_badge(f"{erp_nombre} · {APP_VERSION}", tone="primary")
+                ui.label(APP_SUBTITLE).classes("text-[11px] sr-muted")
 
-            ui.select(
-                options=OPCIONES_MES,
-                value=state["mes"],
-                on_change=lambda e: state.update({"mes": e.value}),
-            ).props("dense options-dense dark Outlined").classes("w-24 text-sm")
+        # Centro/Derecha: Pill de estado + Selector de Período compacto + Menú Temas
+        with ui.row().classes("items-center gap-3 flex-wrap"):
+            pill_estado = status_badge("Sin tareas en curso", tone="muted")
+            if log_console_ref is not None:
+                log_console_ref["status_pill"] = pill_estado
 
-            ui.select(
-                options=OPCIONES_ANIO,
-                value=state["anio"],
-                on_change=lambda e: state.update({"anio": e.value}),
-            ).props("dense options-dense dark Outlined").classes("w-28 text-sm")
+            # Selector de Período compacto con flechas ◀ / ▶
+            with ui.row().classes(
+                "items-center gap-1.5 sr-card-alt px-2.5 py-1"
+            ):
+                ui.icon("calendar_month", size="18px", color="primary")
+                ui.label("Período:").classes("text-xs font-semibold sr-muted mr-0.5")
+
+                btn_prev = ui.button(icon="chevron_left").props(
+                    "flat round dense size=sm"
+                ).classes("sr-text")
+                btn_prev.tooltip("Mes anterior")
+
+                sel_mes = ui.select(
+                    options=OPCIONES_MES,
+                    value=state["mes"],
+                ).props("dense options-dense outlined").classes("w-[70px] text-xs")
+
+                sel_anio = ui.select(
+                    options=opciones_anio_eff,
+                    value=state["anio"],
+                ).props("dense options-dense outlined").classes("w-[88px] text-xs")
+
+                btn_next = ui.button(icon="chevron_right").props(
+                    "flat round dense size=sm"
+                ).classes("sr-text")
+                btn_next.tooltip("Mes siguiente")
+
+                def _on_mes_change(e: Any) -> None:
+                    if e.value and e.value != state["mes"]:
+                        state["mes"] = str(e.value)
+                        _notificar_cambio_periodo(state, log_console_ref)
+
+                def _on_anio_change(e: Any) -> None:
+                    if e.value and e.value != state["anio"]:
+                        state["anio"] = str(e.value)
+                        _notificar_cambio_periodo(state, log_console_ref)
+
+                def _mover_periodo(delta: int) -> None:
+                    nuevo_mes, nuevo_anio = desplazar_periodo(state, delta)
+                    if nuevo_anio not in opciones_anio_eff:
+                        opciones_anio_eff.append(nuevo_anio)
+                        opciones_anio_eff.sort()
+                        sel_anio.options = list(opciones_anio_eff)
+                    sel_mes.value = nuevo_mes
+                    sel_anio.value = nuevo_anio
+                    _notificar_cambio_periodo(state, log_console_ref)
+
+                sel_mes.on_value_change(_on_mes_change)
+                sel_anio.on_value_change(_on_anio_change)
+                btn_prev.on_click(lambda: _mover_periodo(-1))
+                btn_next.on_click(lambda: _mover_periodo(1))
+
+            # Menú selector de temas 🎨 Tema
+            tema_inicial = state.get("tema_activo", DEFAULT_THEME_KEY)
+            if tema_inicial not in THEMES:
+                tema_inicial = DEFAULT_THEME_KEY
+
+            check_icons: Dict[str, Any] = {}
+
+            with ui.button("🎨 Tema").props("outline dense no-caps").classes(
+                "text-xs px-3 py-1.5 sr-border sr-text"
+            ) as btn_tema:
+                btn_tema.tooltip("Cambiar paleta de color (Dark / Light)")
+                with ui.menu().classes("p-2 min-w-[230px]"):
+                    ui.label("Paleta de Interfaz").classes(
+                        "text-[11px] font-bold uppercase tracking-wider sr-muted px-2 py-1"
+                    )
+                    for t_key in THEME_ORDER:
+                        spec = THEMES[t_key]
+
+                        def _seleccionar_tema(k: str = t_key) -> None:
+                            state["tema_activo"] = k
+                            aplicar_tema(k, dark_mode_ctrl)
+                            for ck_key, ck_icon in check_icons.items():
+                                if ck_key == k:
+                                    ck_icon.classes(remove="opacity-0")
+                                else:
+                                    ck_icon.classes(add="opacity-0")
+
+                        with ui.menu_item(on_click=_seleccionar_tema).classes(
+                            "rounded-lg px-2 py-1.5"
+                        ):
+                            with ui.row().classes(
+                                "w-full items-center justify-between gap-3"
+                            ):
+                                with ui.row().classes("items-center gap-2"):
+                                    ui.element("span").style(
+                                        f"width:14px;height:14px;border-radius:9999px;"
+                                        f"background:{spec['swatch']};"
+                                        f"border:2px solid {spec['bg_swatch']};"
+                                        f"box-shadow:0 0 0 1px var(--sr-border);"
+                                        f"display:inline-block;"
+                                    )
+                                    ui.label(spec["label"]).classes(
+                                        "text-xs font-medium sr-text"
+                                    )
+                                with ui.row().classes("items-center gap-1.5"):
+                                    ui.label(spec["mode_label"]).classes(
+                                        "text-[10px] sr-muted uppercase"
+                                    )
+                                    ico_cls = (
+                                        "" if t_key == tema_inicial else "opacity-0"
+                                    )
+                                    check_icons[t_key] = ui.icon(
+                                        "check", size="14px", color="primary"
+                                    ).classes(ico_cls)

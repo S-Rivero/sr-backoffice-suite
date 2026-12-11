@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict
 from sr_backoffice.core.config_negocio import get_erp_config
 from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
 from sr_backoffice.gui.scanners import resolver_ruta_prov
 from sr_backoffice.services import cargar_modulo_servicio, ejecutar_servicio
 
@@ -50,29 +51,44 @@ def construir_tab_proveedores(
         {"name": "total", "label": "Total", "field": "total", "sortable": True, "align": "right"},
     ]
 
-    ui.label("Módulo Facturas de Proveedores (todos los PDFs):").classes(
-        "text-sm font-bold text-violet-300 mt-1"
+    def abrir_ruta_prov(clave: str) -> None:
+        ruta, es_dir = resolver_ruta_prov(clave)
+        abrir_path_so(ruta, es_dir, ui.notify)
+
+    page_header(
+        emoji="🧾",
+        titulo="Facturas de Proveedores",
+        subtitulo=(
+            "Procesa en un solo paso las bandejas de entrada (Andreani, LinkedStore, dLocal, "
+            "Mercado Libre), archiva, deduplica y genera el Lote Actual, el Índice y Pendientes ERP."
+        ),
+        periodo_badge=("Sin período (por bandejas)", "muted"),
+        folder_buttons=[
+            ("Bandejas", "folder_open", lambda: abrir_ruta_prov("raiz")),
+            (
+                "Resultados",
+                "folder_special",
+                lambda: abrir_path_so(
+                    get_path("facturas_proveedores", "2_Resultados"), True, ui.notify
+                ),
+            ),
+            ("Archivo Prov.", "archive", lambda: abrir_ruta_prov("archivo_cronologico")),
+        ],
     )
 
-    with ui.card().classes(
-        "bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col gap-4 hover:border-violet-600 transition-all shadow-md"
-    ):
+    with section_card():
         with ui.row().classes("w-full items-center justify-between"):
-            with ui.column().classes("gap-1"):
-                ui.label("🧾 Procesar todos los PDFs de proveedores").classes(
-                    "font-bold text-slate-100 text-base"
+            with ui.column().classes("gap-0.5"):
+                ui.label("Procesamiento de PDFs y Control de Pendientes").classes(
+                    "font-bold sr-heading text-sm"
                 )
                 ui.label(
-                    "Procesa en un solo paso las bandejas de entrada (Andreani, LinkedStore, DLocal, Mercado Libre), archiva, deduplica y genera el Lote Actual y el Índice"
-                ).classes("text-xs text-slate-400")
-            ui.icon("receipt_long", size="32px", color="teal")
+                    f"Ejecutá el pipeline completo o gestioná los comprobantes pendientes de carga en {erp_nombre}."
+                ).classes("text-xs sr-muted")
+            ui.icon("receipt_long", size="26px", color="primary")
 
         def run_facturas_todos_prov() -> bool:
             return ejecutar_servicio("proveedores.pipeline") == 0
-
-        def abrir_ruta_prov(clave: str) -> None:
-            ruta, es_dir = resolver_ruta_prov(clave)
-            abrir_path_so(ruta, es_dir, ui.notify)
 
         def _fecha_erp_txt() -> str:
             try:
@@ -91,19 +107,23 @@ def construir_tab_proveedores(
             dlg_erp.close()
             await ejecutar_tarea("Facturas Proveedores (Todos)", run_facturas_todos_prov)
 
-        with ui.dialog() as dlg_erp, ui.card().classes("bg-slate-900 border border-amber-600"):
-            ui.label(f"Recordatorio: actualizar Subdiario de Compras {erp_nombre}").classes(
-                "font-bold text-amber-300"
-            )
-            lbl_fecha_erp = ui.label("").classes("text-sm text-slate-300")
+        with ui.dialog() as dlg_erp, ui.card().classes("sr-dialog-card p-5 gap-3 max-w-md"):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("warning_amber", color="warning", size="22px")
+                ui.label(f"Recordatorio: actualizar Subdiario de Compras {erp_nombre}").classes(
+                    "font-bold sr-heading text-sm"
+                )
+            lbl_fecha_erp = ui.label("").classes("text-xs font-semibold sr-primary-text")
             ui.label(
                 f"El cruce de pendientes usa el subdiario exportado de {erp_nombre}. Si no está actualizado, aparecerán como pendientes facturas ya cargadas."
-            ).classes("text-xs text-slate-400 max-w-md")
-            with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancelar", on_click=dlg_erp.close).props("flat dark")
+            ).classes("text-xs sr-muted")
+            with ui.row().classes("w-full justify-end gap-2 mt-1"):
+                ui.button("Cancelar", on_click=dlg_erp.close).props("flat dense no-caps").classes(
+                    "text-xs sr-muted"
+                )
                 ui.button(
                     "Procesar igual", icon="play_arrow", on_click=_procesar_igual_prov
-                ).props("color=primary")
+                ).props("color=primary dense no-caps").classes("text-xs font-bold px-3")
 
         def confirmar_procesar_prov() -> None:
             lbl_fecha_erp.set_text(f"Subdiario más reciente modificado: {_fecha_erp_txt()}")
@@ -141,32 +161,34 @@ def construir_tab_proveedores(
                 ui.notify(f"No se pudo marcar el lote: {ex}", type="negative")
 
         with ui.dialog() as dlg_marcar, ui.card().classes(
-            "bg-slate-900 border border-slate-700 p-6 rounded-2xl w-[920px] max-w-[95vw] flex flex-col gap-3"
+            "sr-dialog-card p-6 w-[920px] max-w-[95vw] flex flex-col gap-3"
         ):
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("checklist", size="24px", color="amber")
+                    ui.icon("checklist", size="22px", color="warning")
                     ui.label(f"Marcar Comprobantes como Cargados en {erp_nombre}").classes(
-                        "font-bold text-base text-slate-100"
+                        "font-bold text-base sr-heading"
                     )
-                ui.button(icon="close", on_click=dlg_marcar.close).props("flat round dense")
+                ui.button(icon="close", on_click=dlg_marcar.close).props("flat round dense").classes(
+                    "sr-muted"
+                )
 
             ui.label(
                 "Seleccioná uno o varios comprobantes de la lista de pendientes, o pegá números de comprobante para asentarlos manualmente como ya cargados en el ERP."
-            ).classes("text-xs text-slate-400")
+            ).classes("text-xs sr-muted")
 
             with ui.expansion(
                 "Pegar números de comprobante manualmente", icon="content_paste"
-            ).classes("w-full text-xs text-slate-300 border border-slate-800 rounded-lg"):
+            ).classes("w-full text-xs sr-card-alt"):
                 txt_pegar_numeros = ui.textarea(
                     placeholder="Pegar números (ej: 00448413, 0011-02271090), separados por coma, espacio o enter"
-                ).props("dense dark rows=2").classes("w-full text-xs")
+                ).props("dense outlined rows=2").classes("w-full text-xs")
 
             with ui.row().classes("w-full items-center gap-2 mt-1"):
                 input_buscar_pend = ui.input(
                     placeholder="Buscar por proveedor, comprobante, número..."
-                ).props("dense dark clearable").classes("flex-1 text-xs")
-                lbl_total_pend = ui.label("").classes("text-xs font-bold text-amber-400")
+                ).props("dense outlined clearable").classes("flex-1 text-xs")
+                lbl_total_pend = status_badge("0 pendientes", tone="warn")
 
             tabla_pend = ui.table(
                 columns=cols_tabla_pend,
@@ -174,28 +196,30 @@ def construir_tab_proveedores(
                 selection="multiple",
                 row_key="id",
                 pagination={"rowsPerPage": 7},
-            ).props("dense dark").classes("w-full text-xs")
+            ).props("dense flat bordered").classes("w-full text-xs sr-table")
             tabla_pend.bind_filter_from(input_buscar_pend, "value")
 
-            with ui.row().classes("w-full items-center justify-between mt-2"):
+            with ui.row().classes("w-full items-center justify-between mt-2 flex-wrap gap-2"):
                 with ui.row().classes("gap-2"):
                     ui.button(
                         "Seleccionar todos",
                         on_click=lambda: tabla_pend.selected.extend(
                             [r for r in tabla_pend.rows if r not in tabla_pend.selected]
                         ),
-                    ).props("outline dark dense").classes("text-xs")
+                    ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
                     ui.button(
                         "Limpiar selección", on_click=lambda: tabla_pend.selected.clear()
-                    ).props("outline dark dense").classes("text-xs")
+                    ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
 
                 with ui.row().classes("gap-2"):
-                    ui.button("Cancelar", on_click=dlg_marcar.close).props("flat dark")
+                    ui.button("Cancelar", on_click=dlg_marcar.close).props(
+                        "flat dense no-caps"
+                    ).classes("text-xs sr-muted")
                     ui.button(
                         "Marcar seleccionados",
                         icon="task_alt",
                         on_click=lambda: _ejecutar_marcado_individual(),
-                    ).props("color=positive dark").classes("font-bold text-xs")
+                    ).props("color=positive dense no-caps").classes("font-bold text-xs px-3")
 
         def abrir_dialogo_marcar_individuales() -> None:
             try:
@@ -268,66 +292,74 @@ def construir_tab_proveedores(
             except Exception as ex:
                 ui.notify(f"Error al marcar comprobantes: {ex}", type="negative")
 
-        with ui.row().classes("w-full gap-2 mt-2"):
-            ui.button(
-                "Procesar Todos los Proveedores",
-                icon="play_arrow",
-                on_click=confirmar_procesar_prov,
-            ).props("dark color=primary").classes("flex-1 text-sm font-bold")
+        ui.button(
+            "Procesar Todos los Proveedores",
+            icon="play_arrow",
+            on_click=confirmar_procesar_prov,
+        ).props("color=primary no-caps").classes("w-full text-sm font-bold")
 
-        with ui.row().classes("w-full gap-2"):
+        ui.label("Bandejas de Entrada por Proveedor").classes(
+            "text-[11px] font-bold uppercase tracking-wider sr-muted mt-1"
+        )
+        with ui.grid().classes("w-full grid-cols-2 md:grid-cols-4 gap-2"):
             for lbl_p, clave_p in (
                 ("Andreani", "andreani"),
                 ("LinkedStore", "linkedstore"),
-                ("DLocal", "dlocal"),
+                ("dLocal", "dlocal"),
                 ("Mercado Libre", "mercadolibre"),
             ):
                 ui.button(
                     lbl_p,
                     icon="folder_open",
                     on_click=lambda c=clave_p: abrir_ruta_prov(c),
-                ).props("outline dark color=amber").classes("flex-1 text-xs")
+                ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
 
-        with ui.row().classes("w-full gap-2"):
+        ui.label("Reportes y Revisión").classes(
+            "text-[11px] font-bold uppercase tracking-wider sr-muted mt-1"
+        )
+        with ui.row().classes("w-full gap-2 flex-wrap"):
             ui.button(
                 "Duplicados", icon="content_copy", on_click=lambda: abrir_ruta_prov("_duplicados")
-            ).props("outline dark color=slate-300").classes("flex-1 text-xs")
+            ).props("outline dense no-caps").classes("flex-1 text-xs sr-border sr-text")
             ui.button(
                 "Errores / Revisión",
                 icon="error_outline",
                 on_click=lambda: abrir_ruta_prov("_error_revision"),
-            ).props("outline dark color=red").classes("flex-1 text-xs")
+            ).props("outline color=negative dense no-caps").classes("flex-1 text-xs")
             ui.button(
                 "Histórico / Índice",
                 icon="menu_book",
                 on_click=lambda: abrir_ruta_prov("indice"),
-            ).props("outline dark color=slate-300").classes("flex-1 text-xs")
+            ).props("outline dense no-caps").classes("flex-1 text-xs sr-border sr-text")
             ui.button(
                 "Abrir Lote Actual",
                 icon="table_view",
                 on_click=lambda: abrir_ruta_prov("lote_actual"),
-            ).props("outline dark color=teal").classes("flex-1 text-xs font-semibold")
+            ).props("outline color=secondary dense no-caps").classes("flex-1 text-xs font-semibold")
             ui.button(
                 f"Abrir Pendientes {erp_nombre}",
                 icon="pending_actions",
                 on_click=lambda: abrir_ruta_prov("pendientes_erp"),
-            ).props("outline dark color=amber").classes("flex-1 text-xs font-semibold")
+            ).props("outline color=warning dense no-caps").classes("flex-1 text-xs font-semibold")
 
-        with ui.row().classes("w-full gap-2"):
+        ui.label(f"Gestión de Pendientes en {erp_nombre}").classes(
+            "text-[11px] font-bold uppercase tracking-wider sr-muted mt-1"
+        )
+        with ui.row().classes("w-full gap-2 flex-wrap"):
             ui.button(
                 "Actualizar Pendientes vs Subdiario",
                 icon="sync",
                 on_click=lambda: ejecutar_tarea(
                     f"Actualizar Pendientes {erp_nombre}", run_actualizar_pendientes_erp
                 ),
-            ).props("outline dark color=teal").classes("flex-1 text-xs font-semibold")
+            ).props("outline color=secondary dense no-caps").classes("flex-1 text-xs font-semibold")
             ui.button(
                 "Marcar comprobantes particulares...",
                 icon="checklist",
                 on_click=abrir_dialogo_marcar_individuales,
-            ).props("outline dark color=amber").classes("flex-1 text-xs font-semibold")
+            ).props("outline color=warning dense no-caps").classes("flex-1 text-xs font-semibold")
             ui.button(
                 "Marcar todo el lote actual como cargado",
                 icon="task_alt",
                 on_click=marcar_lote_cargado_prov,
-            ).props("outline dark color=positive").classes("flex-1 text-xs font-semibold")
+            ).props("outline color=positive dense no-caps").classes("flex-1 text-xs font-semibold")
