@@ -1,0 +1,16 @@
+﻿Fecha;Descripción;Origen;Débitos;Créditos;Grupo de Conceptos;Concepto;Número de Terminal;Observaciones Cliente;Número de Comprobante;Leyendas Adicionales1;Leyendas Adicionales2;Leyendas Adicionales3;Leyendas Adicionales4;Tipo de Movimiento;Saldo
+02/01/2026;Transferencia De Terceros;DEMO;0,00;450.000,00;000100 - Transferencias;Transferencia;;;50001;DISTRIBUIDORA ALFA S.A.;;;;C;1.450.000,00
+05/01/2026;Echeq 48 Hs. Nro. 1001;DEMO;185.500,00;0,00;000200 - Cheques;Echeq;;;1001;INSUMOS BETA S.R.L.;;;;D;1.264.500,00
+07/01/2026;Pago De Servicios;DEMO;42.300,50;0,00;000300 - Servicios;Pago De Servicios;;;50002;EDENOR DEMO;;;;D;1.222.199,50
+09/01/2026;Acred.Haberes;DEMO;320.000,00;0,00;000400 - Sueldos;Acred.Haberes;;;50003;SUELDOS ENERO DEMO;;;;D;902.199,50
+12/01/2026;Transferencia De Terceros;DEMO;0,00;275.000,00;000100 - Transferencias;Transferencia;;;50004;CLIENTE OMEGA S.A.;;;;C;1.177.199,50
+16/01/2026;Transferencia Emitida;DEMO;96.200,00;0,00;000100 - Transferencias;Transferencia;;;50005;PROVEEDOR GAMMA S.A.;;;;D;1.080.999,50
+19/01/2026;Transferencia De Terceros;DEMO;0,00;60.000,00;000100 - Transferencias;Transferencia;;;50006;LOCAL NORTE DEMO;;;;C;1.140.999,50
+19/01/2026;Transferencia De Terceros;DEMO;0,00;55.000,00;000100 - Transferencias;Transferencia;;;50007;LOCAL SUR DEMO;;;;C;1.195.999,50
+19/01/2026;Transferencia De Terceros;DEMO;0,00;35.000,00;000100 - Transferencias;Transferencia;;;50008;LOCAL CENTRO DEMO;;;;C;1.230.999,50
+22/01/2026;Imp. Ley 25413 Debitos;DEMO;8.250,00;0,00;000901 - Impuestos;Imp. Ley 25413;;;0;ENERO 2026;;;;D;1.222.749,50
+22/01/2026;Imp. Ing. Brutos SIRCREB;DEMO;4.200,00;0,00;000901 - Impuestos;Imp. Ing. Brutos;;;0;ENERO 2026;;;;D;1.218.549,50
+22/01/2026;Comision Mantenimiento Cuenta;DEMO;5.000,00;0,00;000808 - Comisiones;Comision Mantenimiento;;;0;ENERO 2026;;;;D;1.213.549,50
+22/01/2026;Iva Comisiones Bancarias;DEMO;1.000,00;0,00;000901 - Impuestos;Imp. Iva;;;0;ENERO 2026;;;;D;1.212.549,50
+29/01/2026;Imp. Ley 25413 Creditos;DEMO;3.150,00;0,00;000901 - Impuestos;Imp. Ley 25413;;;0;ENERO 2026;;;;D;1.209.399,50
+30/01/2026;Transferencia De Terceros;DEMO;0,00;22.500,00;000100 - Transferencias;Transferencia;;;50009;COBRO NO IDENTIFICADO DEMO;;;;C;1.231.899,50

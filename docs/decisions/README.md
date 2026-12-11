@@ -1,0 +1,52 @@
+# Registro de Decisiones Arquitectónicas (`docs/decisions/`)
+
+Este directorio centraliza las decisiones técnicas y arquitectónicas relevantes de **SR BackOffice Suite** en un formato conciso, buscable y trazable contra el código real del repositorio.
+
+---
+
+## Índice de Decisiones
+
+| ID | Título | Estado | Fecha | Archivo |
+| :--- | :--- | :--- | :--- | :--- |
+| **DEC-001** | Almacenamiento vertical por módulo y contrato declarativo `modulos.json` | Aceptada | 2026-12-04 | [DEC-001-almacenamiento-vertical-y-modulos-json.md](DEC-001-almacenamiento-vertical-y-modulos-json.md) |
+| **DEC-002** | Layout estándar `app/src/sr_backoffice/` y red de regresión Golden Master con `pytest` | Aceptada | 2026-12-04 | [DEC-002-paquete-src-y-golden-master-pytest.md](DEC-002-paquete-src-y-golden-master-pytest.md) |
+| **DEC-003** | Refactorización de GUI monolítica a arquitectura modular NiceGUI 3.16+ y vista Mix de Subdiarios | Aceptada | 2026-12-04 | [DEC-003-gui-modular-nicegui-y-subdiarios-mix.md](DEC-003-gui-modular-nicegui-y-subdiarios-mix.md) |
+| **DEC-004** | Capa de servicios (`TaskRunner`, `ServiceResult`, `registry`) y CLI unificada | Aceptada | 2026-12-04 | [DEC-004-capa-servicios-taskrunner-y-cli.md](DEC-004-capa-servicios-taskrunner-y-cli.md) |
+| **DEC-005** | Configuración externa portable con precedencia estricta y panel GUI seguro (*dry-run* + bloqueo) | Aceptada | 2026-12-04 | [DEC-005-config-externa-precedencia-y-panel-seguro.md](DEC-005-config-externa-precedencia-y-panel-seguro.md) |
+| **DEC-006** | Configuración declarativa de negocio (`negocio.json`) y publicación incremental | Aceptada | 2026-12-07 | [DEC-006-configuracion-negocio-declarativa-y-publicacion-incremental.md](DEC-006-configuracion-negocio-declarativa-y-publicacion-incremental.md) |
+| **DEC-007** | Estructura de carpetas para usuario no técnico (`Propuesta 1`) y sistema técnico aislado | Aceptada | 2026-12-09 | [DEC-007-estructura-carpetas-usuario-no-tecnico-y-sistema-aislado.md](DEC-007-estructura-carpetas-usuario-no-tecnico-y-sistema-aislado.md) |
+
+---
+
+## Convención de Nombres y Creación de Nuevas Decisiones
+
+- **Nomenclatura:** `DEC-XXX-<breve-descripcion-en-kebab-case>.md` (numeración secuencial de 3 dígitos: `DEC-006`, `DEC-007`, etc.).
+- **Cuándo crear un `DEC`:** ante cualquier cambio que altere contratos entre capas, esquema de datos/carpetas, invariantes de dominio, seguridad, CLI/GUI o arquitectura de módulos.
+- **Actualización obligatoria:** al crear un nuevo archivo `DEC-XXX`, agregar su fila correspondiente en la tabla superior y mencionar el cambio en [CHANGELOG.md](../../CHANGELOG.md).
+
+---
+
+## Plantilla Mínima (`DEC-XXX`)
+
+```markdown
+# DEC-XXX — Título Conciso de la Decisión
+
+- **Estado:** Propuesta | Aceptada | Reemplazada por DEC-YYY
+- **Fecha:** AAAA-MM-DD
+- **Alcance:** Módulo(s) o capa(s) afectadas
+
+## 1. Contexto
+Problema técnico u operativo que motiva la decisión y restricciones existentes.
+
+## 2. Decisión
+Qué se resolvió implementar y cuál es el contrato resultante.
+
+## 3. Alternativas Consideradas
+Opciones evaluadas y por qué se descartaron.
+
+## 4. Consecuencias
+Beneficios obtenidos, trade-offs aceptados y reglas a respetar a futuro.
+
+## 5. Evidencia en Código
+Rutas relativas reales dentro del repositorio donde vive la implementación.
+```

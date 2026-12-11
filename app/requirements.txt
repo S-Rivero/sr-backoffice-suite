@@ -1,0 +1,11 @@
+# SR BackOffice Suite — Dependencias Python Unificadas
+pandas
+openpyxl
+xlrd
+python-calamine
+pypdf
+pdfplumber
+nicegui
+pywebview
+pyinstaller
+pytest

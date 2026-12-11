@@ -1,0 +1,159 @@
+{
+  "sistema": "SR BackOffice Suite",
+  "paquete_python": "sr_backoffice",
+  "patron_carpeta": "{id}_{nombre}",
+  "digitos_id": 2,
+  "raiz_datos": "../datos",
+  "carpeta_sistema": "99_Sistema_No_Tocar",
+  "modulos": {
+    "conciliacion_bancaria": {
+      "id": "01",
+      "nombre": "Conciliacion_Bancaria",
+      "orden_gui": 1,
+      "tab_gui": "Bancos",
+      "titulo_gui": "Conciliación Bancaria",
+      "icono_gui": "account_balance",
+      "habilitado": true,
+      "subcarpetas": [
+        "1_Entrada/galicia",
+        "1_Entrada/comafi",
+        "1_Entrada/macro",
+        "1_Entrada/nacion",
+        "1_Entrada/santander",
+        "2_Resultados"
+      ],
+      "dependencias_lectura": []
+    },
+    "conciliaciones_mp": {
+      "id": "02",
+      "nombre": "Conciliaciones_MP",
+      "orden_gui": 2,
+      "tab_gui": "Conciliaciones MP",
+      "titulo_gui": "Conciliaciones MP, Tiendas y Envíos",
+      "icono_gui": "account_balance_wallet",
+      "habilitado": true,
+      "subcarpetas": [
+        "1_Entrada/reportes_mp",
+        "1_Entrada/pago_nube",
+        "1_Entrada/pdfs_visa",
+        "1_Entrada/movs_carteras",
+        "1_Entrada/comprobantes_pendientes",
+        "1_Entrada/cancelados",
+        "1_Entrada/facturas_a_tiendas",
+        "1_Entrada/facturas_externas",
+        "2_Resultados/tiendas",
+        "2_Resultados/billetera_mp",
+        "2_Resultados/envios",
+        "2_Resultados/varios"
+      ],
+      "dependencias_lectura": []
+    },
+    "facturas_proveedores": {
+      "id": "03",
+      "nombre": "Facturas_Proveedores",
+      "orden_gui": 3,
+      "tab_gui": "Proveedores",
+      "titulo_gui": "Facturas de Proveedores",
+      "icono_gui": "receipt_long",
+      "habilitado": true,
+      "subcarpetas": [
+        "1_Entrada/andreani",
+        "1_Entrada/dlocal",
+        "1_Entrada/linkedstore",
+        "1_Entrada/mercadolibre",
+        "2_Resultados",
+        "3_Revisar/duplicados",
+        "3_Revisar/error_revision"
+      ],
+      "accesos_directos": [
+        {
+          "nombre": "2_Resultados/Archivo_Cronologico (Acceso Directo).lnk",
+          "clave_externa": "PROV_ARCHIVE_DIR"
+        }
+      ],
+      "dependencias_lectura": [
+        {
+          "modulo": "subdiarios_iva",
+          "subcarpeta": "1_Entrada/erp"
+        }
+      ]
+    },
+    "subdiarios_iva": {
+      "id": "04",
+      "nombre": "Conciliacion_Subdiarios_IVA",
+      "orden_gui": 4,
+      "tab_gui": "Subdiarios IVA",
+      "titulo_gui": "Conciliación de Subdiarios IVA (ARCA vs ERP)",
+      "icono_gui": "receipt",
+      "habilitado": true,
+      "subcarpetas": [
+        "1_Entrada/erp",
+        "1_Entrada/arca",
+        "2_Resultados/compras",
+        "2_Resultados/ventas"
+      ],
+      "convencion_archivos": "<Emisor/Origen>_<Compras/Ventas>_<fecha>.<ext>",
+      "dependencias_lectura": []
+    },
+    "analytics_ecommerce": {
+      "id": "05",
+      "nombre": "Analytics_Ecommerce",
+      "orden_gui": 5,
+      "tab_gui": "Analytics E-Com",
+      "titulo_gui": "Contribución Marginal, Volumen y KPIs E-Commerce",
+      "icono_gui": "analytics",
+      "habilitado": true,
+      "subcarpetas": [
+        "1_Entrada/estadisticas_erp",
+        "1_Entrada/estad_prod_cf",
+        "1_Entrada/mayor_gastos",
+        "2_Resultados/contribucion_marginal",
+        "2_Resultados/ingresos",
+        "3_Maestros/listas_de_costos"
+      ],
+      "dependencias_lectura": [
+        {
+          "modulo": "subdiarios_iva",
+          "subcarpeta": "1_Entrada/erp"
+        },
+        {
+          "modulo": "conciliaciones_mp",
+          "subcarpeta": "1_Entrada/facturas_a_tiendas"
+        },
+        {
+          "modulo": "conciliaciones_mp",
+          "subcarpeta": "1_Entrada/facturas_externas"
+        }
+      ]
+    },
+    "nivelacion_precios": {
+      "id": "06",
+      "nombre": "Nivelacion_Precios_Web",
+      "orden_gui": 6,
+      "tab_gui": "Precios Web",
+      "titulo_gui": "Nivelación de Precios Web",
+      "icono_gui": "sell",
+      "habilitado": true,
+      "subcarpetas": [
+        "1_Entrada_Lotes",
+        "2_Resultados",
+        "3_Maestro"
+      ],
+      "dependencias_lectura": []
+    },
+    "etiquetas_zpl": {
+      "id": "07",
+      "nombre": "Conversor_Etiquetas_ZPL",
+      "orden_gui": 7,
+      "tab_gui": "Etiquetas ZPL",
+      "titulo_gui": "Conversor de Etiquetas ZPL (2 → 3 col)",
+      "icono_gui": "qr_code_2",
+      "habilitado": true,
+      "subcarpetas": [
+        "1_Entrada",
+        "2_Resultados"
+      ],
+      "dependencias_lectura": []
+    }
+  }
+}

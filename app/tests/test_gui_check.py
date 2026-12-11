@@ -1,0 +1,154 @@
+"""
+Tests de diagnóstico, modularidad, higiene y arranque headless HTTP 200 de `sr_backoffice.gui`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from sr_backoffice.core.paths import listar_modulos
+from sr_backoffice.gui import app as gui_main
+from sr_backoffice.gui import gui_app, scanners
+from sr_backoffice.gui import tabs as gui_tabs
+from sr_backoffice.gui.tabs import TAB_BUILDERS
+from sr_backoffice.services.registry import modulo_disponible
+
+
+def _obtener_puerto_libre() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def test_gui_catalogo_modulos_canonicos() -> None:
+    total = 0
+    for entries in gui_main.MODULOS_DESTINO_GUI.values():
+        for mod_name, simbolos in entries:
+            assert mod_name.startswith("sr_backoffice."), f"Módulo sin prefijo canónico: {mod_name}"
+            assert len(simbolos) >= 1
+            total += 1
+    assert total == 31
+
+
+def test_gui_ejecutar_diagnostico_pass() -> None:
+    rc = gui_main.ejecutar_diagnostico()
+    assert rc == 0
+    rutas = scanners.resolver_todas_las_rutas_gui()
+    if "zpl_entrada" in rutas:
+        assert rutas["zpl_entrada"].name == "1_Entrada"
+        assert rutas["zpl_resultados"].name == "2_Resultados"
+    if "prov_lote_actual" in rutas:
+        assert rutas["prov_lote_actual"].parent.name == "2_Resultados"
+        assert rutas["prov_pendientes_erp"].parent.name == "2_Resultados"
+        assert rutas["prov_duplicados"].parent.name == "3_Revisar"
+
+
+def test_gui_shim_retrocompatibilidad() -> None:
+    assert gui_app.APP_TITLE == "SR BackOffice Suite"
+    assert gui_app.APP_SUBTITLE == "Operaciones, Finanzas & E-Commerce"
+    assert gui_app.MODULOS_DESTINO_GUI is gui_main.MODULOS_DESTINO_GUI
+    assert gui_app.ejecutar_diagnostico is gui_main.ejecutar_diagnostico
+    assert gui_app.construir_interfaz is gui_main.construir_interfaz
+    assert gui_app.main is gui_main.main
+
+
+def test_gui_pestanas_dinamicas_1a1_modulos_json() -> None:
+    modulos = listar_modulos(orden="gui", solo_habilitados=True)
+    slugs_json = [m["slug"] for m in modulos]
+    assert len(slugs_json) == 7
+    slugs_instalados = [s for s in slugs_json if modulo_disponible(f"sr_backoffice.{s}")]
+    assert "etiquetas_zpl" in slugs_instalados
+    assert set(slugs_instalados) == set(TAB_BUILDERS.keys())
+    for slug in slugs_instalados:
+        assert callable(TAB_BUILDERS[slug])
+
+
+def test_gui_carga_dinamica_sin_modulos_opcionales(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simula un clon limpio con solo Core + etiquetas_zpl sin lanzar ImportError."""
+    permitidos = {
+        "sr_backoffice.etiquetas_zpl",
+        "sr_backoffice.gui.tabs.tab_etiquetas_zpl",
+    }
+    monkeypatch.setattr(gui_tabs, "modulo_disponible", lambda mod: mod in permitidos)
+    monkeypatch.setattr(scanners, "modulo_disponible", lambda mod: mod in permitidos)
+
+    builders = gui_tabs.construir_tab_builders()
+    assert list(builders.keys()) == ["etiquetas_zpl"]
+    assert callable(builders["etiquetas_zpl"])
+
+    disponibles = scanners.modulos_destino_disponibles()
+    assert list(disponibles.keys()) == ["etiquetas_zpl"]
+
+
+def test_gui_higiene_estatica_sin_bat_ni_rutas_legacy() -> None:
+    gui_dir = Path(gui_main.__file__).resolve().parent
+    unidad_local = "Z" + r":\\"
+    patron = re.compile(r"\(\.bat\)|Dashboard de Conciliaciones|" + unidad_local)
+    hallazgos = []
+    for py_file in sorted(gui_dir.rglob("*.py")):
+        texto = py_file.read_text(encoding="utf-8")
+        for idx, linea in enumerate(texto.splitlines(), start=1):
+            if patron.search(linea):
+                hallazgos.append(f"{py_file.name}:{idx}: {linea.strip()}")
+    assert not hallazgos, f"Hallazgos prohibidos en GUI:\n" + "\n".join(hallazgos)
+
+
+def test_gui_arranque_headless_http_200() -> None:
+    port = _obtener_puerto_libre()
+    url = f"http://127.0.0.1:{port}/"
+    env_limpio = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "sr_backoffice.gui.app",
+            "--port",
+            str(port),
+            "--no-browser",
+            "--host",
+            "127.0.0.1",
+        ],
+        env=env_limpio,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 20.0
+        status_code = None
+        body = ""
+        last_err: Exception | None = None
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                out, err = proc.communicate(timeout=5)
+                raise AssertionError(
+                    f"El servidor GUI terminó prematuramente (rc={proc.returncode}).\nSTDOUT:\n{out}\nSTDERR:\n{err}"
+                )
+            try:
+                with urllib.request.urlopen(url, timeout=2.0) as resp:
+                    status_code = resp.status
+                    body = resp.read().decode("utf-8", errors="replace")
+                    break
+            except (urllib.error.URLError, ConnectionError, OSError) as exc:
+                last_err = exc
+                time.sleep(0.3)
+
+        assert status_code == 200, f"No se obtuvo HTTP 200 en {url} (último error: {last_err})"
+        assert "SR BackOffice Suite" in body
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)

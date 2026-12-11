@@ -1,0 +1,7 @@
+Identificador de URL;Nombre;Categorías;Nombre de propiedad 1;Valor de propiedad 1;Nombre de propiedad 2;Valor de propiedad 2;Nombre de propiedad 3;Valor de propiedad 3;Precio;Precio promocional;SKU
+cafe-molido-500;Cafe Molido Clasico 500g;Infusiones;Cantidad;1;;;;;11,000.00;;SKU-001
+yerba-mate-1kg;Yerba Mate Suave 1kg;Infusiones;Cantidad;1;;;;;5,500.00;;SKU-003
+yerba-mate-1kg;;Infusiones;Cantidad;10;;;;;49,500.00;;SKU-003
+mix-semillas-250;Mix Semillas Premium 250g;Saludable;Cantidad;1;;;;;9,000.00;;SKU-004
+cacao-amargo-200;Cacao Amargo 200g;Saludable;Cantidad;1;;;;;8,500.00;7,200.00;SKU-005
+combo-degustacion;Combo Degustacion Sin SKU;Combos;;;;;;;22,000.00;;

@@ -1,0 +1,40 @@
+# ====================================================
+# SR BackOffice Suite — .gitignore Blindado
+# ====================================================
+
+# 1. Proteccion estricta de datos reales (SOLO se permite datos/.gitkeep)
+datos/*
+!datos/.gitkeep
+
+# 2. Nunca subir datos reales sueltos por error fuera de app/examples/
+*.xlsx
+*.xls
+*.ods
+*.pdf
+*.csv
+*.lnk
+!app/examples/**
+
+# 3. Python / Entornos / Compilados
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+dist/
+*.exe
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 4. Configuracion local sensible o estado temporal
+.env
+*.local.json
+app/config/entorno.local.json
+app/config/negocio.local.json
+app/config/sanitizacion.local.json
+.DS_Store
+Thumbs.db
+~$*

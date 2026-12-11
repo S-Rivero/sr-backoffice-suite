@@ -1,0 +1,5 @@
+Descripción;Cliente;Número de venta;Fecha de creación;Monto de la venta;Tasa Pago Nube;Impuestos IIBB;Valor neto
+Venta;Cliente Demo Alpha;1001;08/01/2026 10:00:00;36000.0;-1440.0;-540.0;34020.0
+Venta;Cliente Demo Beta;1002;13/01/2026 15:30:00;48500.0;-1940.0;-727.5;45832.5
+Venta;Cliente Demo Gamma;1003;21/01/2026 11:20:00;22000.0;-880.0;-330.0;20790.0
+Retiro;;;25/01/2026 09:00:00;-80000.0;0.0;0.0;-80000.0

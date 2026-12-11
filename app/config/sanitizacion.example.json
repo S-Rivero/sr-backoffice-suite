@@ -1,0 +1,21 @@
+{
+  "_comentario": "Plantilla pública de patrones privados para test_sanitizacion_publica.py. Copiar a app/config/sanitizacion.local.json (ignorado por Git) o apuntar vía SR_SANITIZACION_PATTERNS_FILE.",
+  "version": "1.0",
+  "patrones": [
+    {
+      "nombre": "marca_empresa_demo",
+      "regex": "\\bempresa_demo\\b",
+      "ignore_case": true
+    },
+    {
+      "nombre": "erp_interno_ejemplo",
+      "regex": "erp_interno_ejemplo",
+      "ignore_case": true
+    },
+    {
+      "nombre": "usuario_local_ejemplo",
+      "regex": "usuario_local_ejemplo",
+      "ignore_case": true
+    }
+  ]
+}

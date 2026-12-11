@@ -1,0 +1,146 @@
+{
+  "version": "1.0",
+  "erp": {
+    "nombre": "ERP",
+    "prefijos_archivo": ["erp"],
+    "cliente_consumidor_final": "CF_GENERAL",
+    "cuentas_billetera_mp": {
+      "neto": "MP_NETO",
+      "retenciones": "MP_RET",
+      "comisiones": "MP_COM"
+    }
+  },
+  "tiendas": [
+    {
+      "codigo": "ML",
+      "nombre": "Mercado Libre",
+      "plataforma": "mercadolibre",
+      "orden": 1,
+      "habilitada": true,
+      "color_excel": "D9EAD3",
+      "mp": {
+        "clasificar": {
+          "canal_contiene": ["MERCADO LIBRE", "MERCADOLIBRE"],
+          "id_prefijo": "200"
+        },
+        "comprimir_ventana_seg": 3,
+        "cancelaciones_negativas": true,
+        "pasadas": ["NETO", "BRUTO", "NETO_ENVIO"],
+        "ajustes_envio_fijos": [7000, 7470],
+        "clientes_erp_legacy": []
+      },
+      "analytics": {
+        "fuente": "estadisticas_erp",
+        "vendedores": [7000]
+      },
+      "precios_web": {
+        "habilitado": true,
+        "recargo_pct": 10.0,
+        "regla_redondeo": "DEFAULT"
+      }
+    },
+    {
+      "codigo": "TN",
+      "nombre": "Tienda Nube",
+      "plataforma": "tiendanube",
+      "orden": 2,
+      "habilitada": true,
+      "color_excel": "CFE2F3",
+      "mp": {
+        "clasificar": {
+          "id_rango_numerico": [1700000000, 2300000000]
+        },
+        "pasadas": ["NETO", "BRUTO"],
+        "clientes_erp_legacy": []
+      },
+      "analytics": {
+        "fuente": "estadisticas_erp",
+        "vendedores": [7001],
+        "split_gastos": {
+          "proveedor": "linkedstore",
+          "pct": 1.0
+        }
+      },
+      "precios_web": {
+        "habilitado": true,
+        "recargo_pct": 0.0,
+        "regla_redondeo": "DEFAULT"
+      }
+    },
+    {
+      "codigo": "WC",
+      "nombre": "Tienda Web Demo",
+      "plataforma": "woocommerce",
+      "orden": 3,
+      "habilitada": true,
+      "color_excel": "FFF2CC",
+      "mp": {
+        "clasificar": {
+          "id_prefijo": "WEBSTORE"
+        },
+        "pasadas": ["NETO", "BRUTO"],
+        "clientes_erp_legacy": []
+      },
+      "analytics": {
+        "fuente": "estadisticas_erp",
+        "vendedores": [7003],
+        "vendedor_min": 9000
+      },
+      "precios_web": {
+        "habilitado": true,
+        "recargo_pct": 0.0,
+        "regla_redondeo": "DEFAULT"
+      }
+    }
+  ],
+  "logistica_y_otros_mp": [
+    {
+      "codigo": "ANDREANI",
+      "detalle_contiene": ["PAQUETE", "PAQUETERIA", "PAQUETERÍA"],
+      "comparar_abs": true,
+      "formula_neto": "resta_ret"
+    }
+  ],
+  "proveedores": [
+    {
+      "id": "andreani",
+      "nombre": "Andreani",
+      "carpeta": "andreani",
+      "cuit_fallback": "30-00000001-9",
+      "habilitado": true
+    },
+    {
+      "id": "dlocal",
+      "nombre": "dLocal",
+      "carpeta": "dlocal",
+      "cuit_fallback": "30-00000002-7",
+      "cuit_alternativos": [],
+      "habilitado": true
+    },
+    {
+      "id": "linkedstore",
+      "nombre": "Linkedstore",
+      "carpeta": "linkedstore",
+      "cuit_fallback": "30-00000003-5",
+      "nro_iibb_fallback": "0000000-00",
+      "habilitado": true
+    },
+    {
+      "id": "mercadolibre",
+      "nombre": "Mercado Libre",
+      "carpeta": "mercadolibre",
+      "cuit_fallback": "30-00000004-3",
+      "cuit_meli_log": "30-00000005-1",
+      "habilitado": true
+    }
+  ],
+  "bancos": {
+    "entidades_habilitadas": ["galicia", "comafi", "macro", "nacion", "santander"],
+    "patrones_erp_extra": {}
+  },
+  "reglas_excepcionales": {
+    "reclasificaciones_comprobantes": [],
+    "mapeo_exacto_facturas_a": {}
+  },
+  "compat_subcarpetas_legacy": {}
+}

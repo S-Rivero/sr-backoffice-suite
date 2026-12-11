@@ -1,0 +1,283 @@
+"""
+core/comprobantes.py
+Configuración e infraestructura centralizada para mapeo y normalización
+de tipos de comprobantes entre Códigos AFIP, ERP, ARCA y formatos canónicos.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Dict, Tuple
+
+_DIR_ACTUAL = Path(__file__).resolve().parent
+PATH_COMPROBANTES_JSON = _DIR_ACTUAL / "comprobantes.json"
+
+_DEFAULT_CODIGOS_AFIP_A_CANONICO: Dict[str, str] = {
+    "001": "FACTURA_A",
+    "002": "NOTA_DEBITO_A",
+    "003": "NOTA_CREDITO_A",
+    "004": "RECIBO_A",
+    "005": "VENTA_CONTADO_A",
+    "006": "FACTURA_B",
+    "007": "NOTA_DEBITO_B",
+    "008": "NOTA_CREDITO_B",
+    "009": "RECIBO_B",
+    "011": "FACTURA_C",
+    "012": "NOTA_DEBITO_C",
+    "013": "NOTA_CREDITO_C",
+    "015": "RECIBO_C",
+    "051": "FACTURA_M",
+    "052": "NOTA_DEBITO_M",
+    "053": "NOTA_CREDITO_M",
+    "081": "TIQUE_FACTURA_A",
+    "082": "TIQUE_FACTURA_B",
+    "201": "FACTURA_A",
+    "202": "NOTA_DEBITO_A",
+    "203": "NOTA_CREDITO_A",
+    "206": "FACTURA_B",
+    "207": "NOTA_DEBITO_B",
+    "208": "NOTA_CREDITO_B",
+    "211": "FACTURA_C",
+    "212": "NOTA_DEBITO_C",
+    "213": "NOTA_CREDITO_C",
+}
+
+_DEFAULT_CANONICO_A_ERP_PROV: Dict[str, str] = {
+    "FACTURA_A": "FACPA",
+    "NOTA_CREDITO_A": "NCPA",
+    "NOTA_DEBITO_A": "NDPA",
+    "FACTURA_B": "FACPB",
+    "NOTA_CREDITO_B": "NCPB",
+    "NOTA_DEBITO_B": "NDPB",
+    "FACTURA_C": "FACPM",
+    "NOTA_CREDITO_C": "NCPM",
+    "FACTURA_M": "FACM",
+}
+
+_DEFAULT_CANONICO_A_NOMBRE_ARCHIVO: Dict[str, str] = {
+    "FACTURA_A": "Factura_A",
+    "NOTA_CREDITO_A": "Nota_de_Credito_A",
+    "NOTA_DEBITO_A": "Nota_de_Debito_A",
+    "RECIBO_A": "Recibo_A",
+    "VENTA_CONTADO_A": "Venta_Contado_A",
+    "FACTURA_B": "Factura_B",
+    "NOTA_CREDITO_B": "Nota_de_Credito_B",
+    "NOTA_DEBITO_B": "Nota_de_Debito_B",
+    "RECIBO_B": "Recibo_B",
+    "FACTURA_C": "Factura_C",
+    "NOTA_CREDITO_C": "Nota_de_Credito_C",
+    "NOTA_DEBITO_C": "Nota_de_Debito_C",
+    "RECIBO_C": "Recibo_C",
+    "FACTURA_M": "Factura_M",
+    "NOTA_CREDITO_M": "Nota_de_Credito_M",
+    "NOTA_DEBITO_M": "Nota_de_Debito_M",
+    "TIQUE_FACTURA_A": "Tique_Factura_A",
+    "TIQUE_FACTURA_B": "Tique_Factura_B",
+    "RESUMEN_BANCARIO": "Resumen_Bancario",
+    "FACTURA_EXTERIOR": "Factura_Exterior",
+}
+
+_DEFAULT_ERP_A_CANONICO: Dict[str, str] = {
+    "FACPA": "FACTURA_A",
+    "1 - FACTURA A": "FACTURA_A",
+    "FACTURA A": "FACTURA_A",
+    "NCPA": "NOTA_CREDITO_A",
+    "N/C P": "NOTA_CREDITO_A",
+    "NCEPA": "NOTA_CREDITO_A",
+    "3 - NOTA DE CRÉDITO A": "NOTA_CREDITO_A",
+    "3 - NOTA DE CREDITO A": "NOTA_CREDITO_A",
+    "NOTA DE CRÉDITO A": "NOTA_CREDITO_A",
+    "NOTA DE CREDITO A": "NOTA_CREDITO_A",
+    "NDPA": "NOTA_DEBITO_A",
+    "N/D P": "NOTA_DEBITO_A",
+    "NDEPA": "NOTA_DEBITO_A",
+    "2 - NOTA DE DÉBITO A": "NOTA_DEBITO_A",
+    "2 - NOTA DE DEBITO A": "NOTA_DEBITO_A",
+    "NOTA DE DÉBITO A": "NOTA_DEBITO_A",
+    "NOTA DE DEBITO A": "NOTA_DEBITO_A",
+    "FACPB": "FACTURA_B",
+    "6 - FACTURA B": "FACTURA_B",
+    "FACTURA B": "FACTURA_B",
+    "NCPB": "NOTA_CREDITO_B",
+    "8 - NOTA DE CRÉDITO B": "NOTA_CREDITO_B",
+    "8 - NOTA DE CREDITO B": "NOTA_CREDITO_B",
+    "FACPM": "FACTURA_C",
+    "GASPC": "FACTURA_C",
+    "11 - FACTURA C": "FACTURA_C",
+    "FACTURA C": "FACTURA_C",
+    "FACM": "FACTURA_M",
+    "51 - FACTURA M": "FACTURA_M",
+    "RCTAB": "RESUMEN_BANCARIO",
+    "FPE": "FACTURA_EXTERIOR",
+    # Mapeos de Ventas ERP
+    "FACA": "FACTURA_A",
+    "FEB": "FACTURA_B",
+    "FEC": "FACTURA_C",
+    "FCE": "FACTURA_A",
+    "FEAPY": "FACTURA_A",
+    "NCAPY": "NOTA_CREDITO_A",
+    "NCAPS": "NOTA_CREDITO_A",
+    "NCEB": "NOTA_CREDITO_B",
+    "NCEC": "NOTA_CREDITO_C",
+    "NDBE": "NOTA_DEBITO_B",
+    "NDEC": "NOTA_DEBITO_C",
+    "NDAE": "NOTA_DEBITO_A",
+    "NDEA": "NOTA_DEBITO_A",
+}
+
+_DEFAULT_ARCA_A_CANONICO: Dict[str, str] = {
+    "1 - FACTURA A": "FACTURA_A",
+    "1 - FACTURA": "FACTURA_A",
+    "FACTURA A": "FACTURA_A",
+    "51 - FACTURA M": "FACTURA_M",
+    "FACTURA M": "FACTURA_M",
+    "3 - NOTA DE CRÉDITO A": "NOTA_CREDITO_A",
+    "3 - NOTA DE CREDITO A": "NOTA_CREDITO_A",
+    "NOTA DE CRÉDITO A": "NOTA_CREDITO_A",
+    "NOTA DE CREDITO A": "NOTA_CREDITO_A",
+    "2 - NOTA DE DÉBITO A": "NOTA_DEBITO_A",
+    "2 - NOTA DE DEBITO A": "NOTA_DEBITO_A",
+    "NOTA DE DÉBITO A": "NOTA_DEBITO_A",
+    "NOTA DE DEBITO A": "NOTA_DEBITO_A",
+    "11 - FACTURA C": "FACTURA_C",
+    "FACTURA C": "FACTURA_C",
+    "6 - FACTURA B": "FACTURA_B",
+    "FACTURA B": "FACTURA_B",
+    "7 - NOTA DE DÉBITO B": "NOTA_DEBITO_B",
+    "7 - NOTA DE DEBITO B": "NOTA_DEBITO_B",
+    "8 - NOTA DE CRÉDITO B": "NOTA_CREDITO_B",
+    "8 - NOTA DE CREDITO B": "NOTA_CREDITO_B",
+    "NOTA DE CRÉDITO B": "NOTA_CREDITO_B",
+    "NOTA DE CREDITO B": "NOTA_CREDITO_B",
+    "12 - NOTA DE DÉBITO C": "NOTA_DEBITO_C",
+    "12 - NOTA DE DEBITO C": "NOTA_DEBITO_C",
+    "13 - NOTA DE CRÉDITO C": "NOTA_CREDITO_C",
+    "13 - NOTA DE CREDITO C": "NOTA_CREDITO_C",
+    "5 - NOTA DE VENTA AL CONTADO A": "VENTA_CONTADO_A",
+    "81 - TIQUE FACTURA A CONTROLADORES FISCALES": "TIQUE_FACTURA_A",
+    # MiPyMEs ARCA
+    "201 - FACTURA DE CRÉDITO ELECTRÓNICA MIPYMES (FCE) A": "FACTURA_A",
+    "201 - FACTURA DE CREDITO ELECTRONICA MIPYMES (FCE) A": "FACTURA_A",
+    "202 - NOTA DE DÉBITO ELECTRÓNICA MIPYMES (FCE) A": "NOTA_DEBITO_A",
+    "202 - NOTA DE DEBITO ELECTRONICA MIPYMES (FCE) A": "NOTA_DEBITO_A",
+    "203 - NOTA DE CRÉDITO ELECTRÓNICA MIPYMES (FCE) A": "NOTA_CREDITO_A",
+    "203 - NOTA DE CREDITO ELECTRONICA MIPYMES (FCE) A": "NOTA_CREDITO_A",
+    "206 - FACTURA DE CRÉDITO ELECTRÓNICA MIPYMES (FCE) B": "FACTURA_B",
+    "206 - FACTURA DE CREDITO ELECTRONICA MIPYMES (FCE) B": "FACTURA_B",
+    "207 - NOTA DE DÉBITO ELECTRÓNICA MIPYMES (FCE) B": "NOTA_DEBITO_B",
+    "207 - NOTA DE DEBITO ELECTRONICA MIPYMES (FCE) B": "NOTA_DEBITO_B",
+    "208 - NOTA DE CRÉDITO ELECTRÓNICA MIPYMES (FCE) B": "NOTA_CREDITO_B",
+    "208 - NOTA DE CREDITO ELECTRONICA MIPYMES (FCE) B": "NOTA_CREDITO_B",
+}
+
+
+def cargar_mapeos() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Dict[str, str], Dict[str, str]]:
+    """Carga los mapeos desde core/comprobantes.json con fallback resiliente."""
+    if PATH_COMPROBANTES_JSON.exists():
+        try:
+            with open(PATH_COMPROBANTES_JSON, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            afip_map = data.get("CODIGOS_AFIP_A_CANONICO", _DEFAULT_CODIGOS_AFIP_A_CANONICO)
+            canonico_erp = data.get("CANONICO_A_ERP_PROV", _DEFAULT_CANONICO_A_ERP_PROV)
+            canonico_archivo = data.get("CANONICO_A_NOMBRE_ARCHIVO", _DEFAULT_CANONICO_A_NOMBRE_ARCHIVO)
+            erp_map = data.get("ERP_A_CANONICO", _DEFAULT_ERP_A_CANONICO)
+            arca_map = data.get("ARCA_A_CANONICO", _DEFAULT_ARCA_A_CANONICO)
+            return dict(afip_map), dict(canonico_erp), dict(canonico_archivo), dict(erp_map), dict(arca_map)
+        except Exception:
+            pass
+    return (
+        dict(_DEFAULT_CODIGOS_AFIP_A_CANONICO),
+        dict(_DEFAULT_CANONICO_A_ERP_PROV),
+        dict(_DEFAULT_CANONICO_A_NOMBRE_ARCHIVO),
+        dict(_DEFAULT_ERP_A_CANONICO),
+        dict(_DEFAULT_ARCA_A_CANONICO),
+    )
+
+
+CODIGOS_AFIP_A_CANONICO, CANONICO_A_ERP_PROV, CANONICO_A_NOMBRE_ARCHIVO, MAPEO_TIPO_ERP_A_FISCAL, MAPEO_TIPO_ARCA_A_CANONICO = cargar_mapeos()
+
+
+def normalizar_tipo_erp(tipo_o_prefijo: Any) -> str:
+    """Normaliza cualquier sigla, prefijo o descripción del ERP a su tipo canónico."""
+    if not tipo_o_prefijo:
+        return "DESCONOCIDO"
+    limpio = str(tipo_o_prefijo).strip().upper()
+    return MAPEO_TIPO_ERP_A_FISCAL.get(limpio, limpio)
+
+
+def normalizar_tipo_arca(tipo_str: Any) -> str:
+    """Normaliza descripciones de comprobantes de ARCA / AFIP a tipo canónico."""
+    if not tipo_str:
+        return "DESCONOCIDO"
+    t_clean = str(tipo_str).strip().upper()
+    if t_clean in MAPEO_TIPO_ARCA_A_CANONICO:
+        return MAPEO_TIPO_ARCA_A_CANONICO[t_clean]
+    t_sin_tilde = (
+        t_clean.replace("Á", "A")
+        .replace("É", "E")
+        .replace("Í", "I")
+        .replace("Ó", "O")
+        .replace("Ú", "U")
+    )
+    return MAPEO_TIPO_ARCA_A_CANONICO.get(t_sin_tilde, t_clean)
+
+
+def familia_comprobante(tipo: Any) -> str:
+    """
+    Retorna la familia fiscal principal: 'FACTURA', 'NOTA_CREDITO', 'NOTA_DEBITO', 'RECIBO', etc.
+    """
+    t = str(tipo or "").upper()
+    if "CREDITO" in t or "NC" in t:
+        return "NOTA_CREDITO"
+    if "DEBITO" in t or "ND" in t:
+        return "NOTA_DEBITO"
+    if "RECIBO" in t or "RC" in t:
+        return "RECIBO"
+    if "FACTURA" in t or "FAC" in t or "FCE" in t or "FEB" in t or "FEA" in t:
+        return "FACTURA"
+    return "OTRO"
+
+
+def tipo_erp_desde_codigo_afip(cod_afip: Any, default: str = "FACPA") -> str:
+    """Traduce un código numérico AFIP (ej: '001', '003') a la sigla del ERP (ej: 'FACPA', 'NCPA')."""
+    cod = str(cod_afip or "").strip().zfill(3)
+    canonico = CODIGOS_AFIP_A_CANONICO.get(cod)
+    if canonico and canonico in CANONICO_A_ERP_PROV:
+        return CANONICO_A_ERP_PROV[canonico]
+    return default
+
+
+def tipo_archivo_desde_comprobante(tipo_raw: Any, default: str = "Factura_A") -> str:
+    """
+    Traduce cualquier representación de tipo (ej: 'FACPA', '001', 'FACTURA_A', 'NCPA')
+    al nombre fiscal canónico para archivos PDF (ej: 'Factura_A', 'Nota_de_Credito_A').
+    """
+    if not tipo_raw:
+        return default
+    t_clean = str(tipo_raw).strip()
+
+    # Si viene código numérico AFIP (ej: '001', '003')
+    if t_clean.isdigit():
+        cod = t_clean.zfill(3)
+        canonico = CODIGOS_AFIP_A_CANONICO.get(cod)
+        if canonico and canonico in CANONICO_A_NOMBRE_ARCHIVO:
+            return CANONICO_A_NOMBRE_ARCHIVO[canonico]
+
+    t_upper = t_clean.upper()
+
+    # Si ya es un tipo canónico (ej: 'FACTURA_A')
+    if t_upper in CANONICO_A_NOMBRE_ARCHIVO:
+        return CANONICO_A_NOMBRE_ARCHIVO[t_upper]
+
+    # Si es sigla del ERP (ej: 'FACPA', 'NCPA', 'N/C P')
+    canonico = normalizar_tipo_erp(t_upper)
+    if canonico in CANONICO_A_NOMBRE_ARCHIVO:
+        return CANONICO_A_NOMBRE_ARCHIVO[canonico]
+
+    # Si es texto de ARCA (ej: '1 - FACTURA A')
+    canonico = normalizar_tipo_arca(t_upper)
+    if canonico in CANONICO_A_NOMBRE_ARCHIVO:
+        return CANONICO_A_NOMBRE_ARCHIVO[canonico]
+
+    return default

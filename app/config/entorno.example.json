@@ -1,0 +1,7 @@
+{
+  "comentario": "Plantilla portable de configuracion externa. Copiar a entorno.local.json (ignorado por Git) o definir variables en .env / sistema operativo.",
+  "SR_DATA_DIR": "",
+  "PROV_ARCHIVE_DIR": "../datos/_archivo_proveedores",
+  "GOLDEN_MASTER_DIR": "../datos/_golden_master",
+  "SR_DEMO_MODE": "0"
+}

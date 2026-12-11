@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sr-backoffice-suite"
+version = "0.1.0"
+description = "SR BackOffice Suite — Automatización administrativa y financiera modular"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas",
+    "openpyxl",
+    "xlrd",
+    "python-calamine",
+    "pypdf",
+    "pdfplumber",
+    "nicegui",
+    "pywebview",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pyinstaller",
+]
+
+[project.scripts]
+sr-backoffice = "sr_backoffice.__main__:main"
+sr-backoffice-gui = "sr_backoffice.gui.app:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"sr_backoffice.core" = ["*.json"]
+"sr_backoffice.conciliacion_bancaria" = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"

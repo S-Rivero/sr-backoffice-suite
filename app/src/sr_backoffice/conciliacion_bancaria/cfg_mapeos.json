@@ -1,0 +1,138 @@
+{
+  "version": "1.0",
+  "descripcion": "Tabla canónica de mapeo declarativo de conceptos entre el ERP contable y entidades bancarias",
+  "conceptos": [
+    "DESCUENTO_VALORES",
+    "DEPOSITO_CHEQUES",
+    "SUELDOS",
+    "TRANSFERENCIAS",
+    "SERVICIOS_Y_MORATORIAS",
+    "TARJETA_CREDITO",
+    "PRESTAMO_BANCARIO",
+    "COMERCIO_EXTERIOR",
+    "FISCAL_Y_COMISIONES",
+    "OTROS_OPERATIVOS"
+  ],
+  "erp": {
+    "DESCUENTO_VALORES": {
+      "comprobantes": [],
+      "patrones": ["VENTA DE VALORES"]
+    },
+    "DEPOSITO_CHEQUES": {
+      "comprobantes": [],
+      "patrones": ["DEPOSITO BANCO"]
+    },
+    "SUELDOS": {
+      "patrones": ["SUELDOS", "HABERES"]
+    },
+    "TRANSFERENCIAS": {
+      "patrones": ["TRANSFERENCIA"]
+    },
+    "SERVICIOS_Y_MORATORIAS": {
+      "patrones": ["AFIP", "ARCA", "MORATORIA", "SERVICIOS"]
+    },
+    "TARJETA_CREDITO": {
+      "patrones": ["PAGO VISA", "TARJETA VISA", "PAGO TC", "TARJETA CREDITO"]
+    },
+    "PRESTAMO_BANCARIO": {
+      "patrones": ["PRESTAMO"]
+    },
+    "COMERCIO_EXTERIOR": {
+      "patrones": ["COMEXT"]
+    },
+    "FISCAL_Y_COMISIONES": {
+      "comprobantes": [],
+      "patrones": ["BANCO GALICIA", "BANCO MACRO", "BANCO COMAFI", "BANCO DE LA NACION"]
+    }
+  },
+  "bancos": {
+    "galicia": {
+      "DESCUENTO_VALORES": {
+        "comprobantes": ["PRESTAMO"],
+        "patrones": ["CREDITO DESCUENTO DOCUMENTO"]
+      },
+      "DEPOSITO_CHEQUES": {
+        "comprobantes": ["ECHEQ"],
+        "patrones": ["G. DE ECHEQ", "ECHEQ", "DEPOSITO DE CHEQUE"]
+      },
+      "SUELDOS": {
+        "patrones": ["ACRED.HABERES", "ACREDITAMIENTO DE HABERES"]
+      },
+      "TRANSFERENCIAS": {
+        "comprobantes": ["TRF"],
+        "patrones": ["TRANSFERENCIA", "TRANSF INMED", "TRANSF."]
+      },
+      "SERVICIOS_Y_MORATORIAS": {
+        "comprobantes": ["PAGO_SERV"],
+        "patrones": ["PAGO DE SERVICIOS", "AFIP", "ARCA"]
+      },
+      "TARJETA_CREDITO": {
+        "patrones": ["VISA"]
+      },
+      "COMERCIO_EXTERIOR": {
+        "comprobantes": ["COMEXT"],
+        "patrones": ["COMEXT", "ORDEN DE PAGO"]
+      },
+      "FISCAL_Y_COMISIONES": {
+        "comprobantes": ["IMPUESTO", "COMISION", "INTERES"],
+        "clases": ["FISCAL_BANCARIO"]
+      }
+    },
+    "comafi": {
+      "TARJETA_CREDITO": {
+        "comprobantes": ["VISA"],
+        "patrones": ["TARJETA DE CREDITO", "PAGO VISA", "VISA"]
+      },
+      "TRANSFERENCIAS": {
+        "comprobantes": ["TRF"],
+        "patrones": ["TRANSFERENCIA", "TRANSF"]
+      },
+      "SUELDOS": {
+        "patrones": ["HABERES", "SUELDOS", "REMUNERACIONES"]
+      },
+      "FISCAL_Y_COMISIONES": {
+        "comprobantes": ["IMPUESTO", "COMISION", "INTERES"],
+        "clases": ["FISCAL_BANCARIO"]
+      }
+    },
+    "macro": {
+      "SUELDOS": {
+        "patrones": ["PAGO REMUNERACIONES", "HABERES", "SUELDOS"]
+      },
+      "TARJETA_CREDITO": {
+        "comprobantes": ["VISA"],
+        "patrones": ["DEBITO TARJETA CREDITO", "TARJETA CREDITO", "VISA"]
+      },
+      "TRANSFERENCIAS": {
+        "comprobantes": ["TRF"],
+        "patrones": ["TRANSF", "TEF DATANET"]
+      },
+      "SERVICIOS_Y_MORATORIAS": {
+        "patrones": ["IMP. AFIP", "AFIP", "ARCA"]
+      },
+      "PRESTAMO_BANCARIO": {
+        "patrones": ["OPERAC PRESTAMOS", "DEBITO PRESTAMOS"]
+      },
+      "FISCAL_Y_COMISIONES": {
+        "comprobantes": ["IMPUESTO", "COMISION", "INTERES"],
+        "clases": ["FISCAL_BANCARIO"]
+      }
+    },
+    "nacion": {
+      "TRANSFERENCIAS": {
+        "comprobantes": ["TRF"],
+        "patrones": ["TRANSF", "DEBIN", "DIS TIT", "INTERBMISMO TIT"]
+      },
+      "PRESTAMO_BANCARIO": {
+        "patrones": ["PAGO PRESTAMO", "ALTA PRESTAMO"]
+      },
+      "TARJETA_CREDITO": {
+        "patrones": ["PAGO TARJETA", "DEBITO VISA", "VISA", "RESUMEN TCORP", "TCORP"]
+      },
+      "FISCAL_Y_COMISIONES": {
+        "comprobantes": ["IMPUESTO", "COMISION", "INTERES"],
+        "clases": ["FISCAL_BANCARIO"]
+      }
+    }
+  }
+}
