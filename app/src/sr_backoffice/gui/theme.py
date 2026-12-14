@@ -7,9 +7,14 @@ mediante CSS Custom Properties (`--sr-*`), clases en `body` y `ui.dark_mode()`.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+import json
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from sr_backoffice.core.paths import DIR_CONFIG
 
 DEFAULT_THEME_KEY = "carbon_emerald"
+DEFAULT_THEME = DEFAULT_THEME_KEY
 
 THEMES: Dict[str, Dict[str, Any]] = {
     "carbon_emerald": {
@@ -373,6 +378,31 @@ body.theme-daylight_slate .sr-badge-error {
   color: var(--sr-text) !important;
   border: 1px solid var(--sr-border) !important;
 }
+.q-page {
+  display: flex !important;
+  flex-direction: column !important;
+}
+.nicegui-content {
+  padding: 0 !important;
+  gap: 0 !important;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sr-toggle-wrap {
+  background-color: var(--sr-card-alt) !important;
+  border: 1px solid var(--sr-border) !important;
+  border-radius: 10px !important;
+  padding: 4px !important;
+}
+.sr-toggle-wrap .q-btn-toggle .q-btn {
+  color: var(--sr-text) !important;
+  border-radius: 7px !important;
+}
+.sr-toggle-wrap .q-btn-toggle .q-btn[aria-pressed="true"] {
+  color: #ffffff !important;
+}
 """
     )
     return "\n".join(bloques)
@@ -383,6 +413,70 @@ def inyectar_estilos_base() -> None:
     from nicegui import ui
 
     ui.add_head_html(f"<style id='sr-theme-styles'>\n{_generar_css_temas()}\n</style>")
+
+
+def _ruta_entorno_local(config_dir: Optional[Path] = None) -> Path:
+    base = Path(config_dir) if config_dir is not None else DIR_CONFIG
+    return base / "entorno.local.json"
+
+
+def cargar_preferencia_local(
+    clave: str,
+    default: Any = None,
+    config_dir: Optional[Path] = None,
+) -> Any:
+    """
+    Lee una preferencia local desde `app/config/entorno.local.json`.
+    Tolera archivo inexistente, JSON inválido o errores de I/O retornando `default`.
+    """
+    ruta = _ruta_entorno_local(config_dir)
+    if not ruta.exists():
+        return default
+    try:
+        data = json.loads(ruta.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and clave in data:
+            return data[clave]
+    except Exception:
+        return default
+    return default
+
+
+def guardar_preferencia_local(
+    clave: str,
+    valor: Any,
+    config_dir: Optional[Path] = None,
+) -> bool:
+    """
+    Persiste `clave: valor` en `app/config/entorno.local.json` preservando el resto
+    de las claves existentes. Tolera errores de I/O sin romper la GUI.
+    """
+    ruta = _ruta_entorno_local(config_dir)
+    try:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        data: Dict[str, Any] = {}
+        if ruta.exists():
+            try:
+                raw = json.loads(ruta.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    data = raw
+            except Exception:
+                data = {}
+        data[clave] = valor
+        ruta.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except Exception:
+        return False
+
+
+def obtener_tema_inicial(config_dir: Optional[Path] = None) -> str:
+    """Obtiene el tema persistido en `entorno.local.json` con fallback a `carbon_emerald`."""
+    valor = cargar_preferencia_local("GUI_THEME", DEFAULT_THEME_KEY, config_dir=config_dir)
+    if isinstance(valor, str) and valor in THEMES:
+        return valor
+    return DEFAULT_THEME_KEY
 
 
 def obtener_tema(theme_key: str) -> Dict[str, Any]:

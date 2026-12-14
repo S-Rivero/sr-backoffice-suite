@@ -24,6 +24,10 @@ from sr_backoffice.gui import gui_app, scanners
 from sr_backoffice.gui import state as gui_state
 from sr_backoffice.gui import tabs as gui_tabs
 from sr_backoffice.gui import theme as gui_theme
+from sr_backoffice.gui.components.config_dialogs import (
+    guardar_override_entorno_local,
+    restaurar_override_entorno_local,
+)
 from sr_backoffice.gui.tabs import TAB_BUILDERS
 from sr_backoffice.services.registry import modulo_disponible
 
@@ -158,7 +162,7 @@ def test_gui_arranque_headless_http_200() -> None:
             proc.wait(timeout=5)
 
 
-def test_gui_temas_cuatro_paletas_y_default() -> None:
+def test_gui_temas_cuatro_paletas_y_default(tmp_path: Path) -> None:
     esperados = {"carbon_emerald", "obsidian_indigo", "slate_violet", "daylight_slate"}
     assert set(gui_theme.THEMES.keys()) == esperados
     assert gui_theme.DEFAULT_THEME_KEY == "carbon_emerald"
@@ -181,9 +185,10 @@ def test_gui_temas_cuatro_paletas_y_default() -> None:
         assert tokens_requeridos.issubset(spec["tokens"].keys()), f"Faltan tokens en {key}"
         assert "primary" in spec["quasar"]
 
-    st = gui_state.crear_estado_inicial()
+    st = gui_state.crear_estado_inicial(config_dir=tmp_path)
     assert st["tema_activo"] == "carbon_emerald"
-    assert st["consola_colapsada"] is False
+    assert st["consola_colapsada"] is True
+    assert st["sidebar_show_ids"] is False
 
 
 def test_gui_estado_periodo_mes_anterior_y_desplazamiento() -> None:
@@ -201,4 +206,61 @@ def test_gui_estado_periodo_mes_anterior_y_desplazamiento() -> None:
 
     assert gui_state.desplazar_periodo(st_ene, -2) == ("11", "2025")
     assert (st_ene["mes"], st_ene["anio"]) == ("11", "2025")
+
+
+def test_gui_preferencias_locales_tema_y_sidebar_aislado(tmp_path: Path) -> None:
+    import json
+
+    # Sin archivo previo: fallback a carbon_emerald y sidebar_show_ids=False
+    assert gui_theme.obtener_tema_inicial(config_dir=tmp_path) == "carbon_emerald"
+    assert gui_theme.cargar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", False, config_dir=tmp_path) is False
+
+    # Pre-poblar una clave previa para validar preservación
+    ent_local = tmp_path / "entorno.local.json"
+    ent_local.write_text(json.dumps({"SR_DEMO_MODE": "1"}, indent=2), encoding="utf-8")
+
+    assert gui_theme.guardar_preferencia_local("GUI_THEME", "obsidian_indigo", config_dir=tmp_path) is True
+    assert gui_theme.guardar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", True, config_dir=tmp_path) is True
+
+    raw = json.loads(ent_local.read_text(encoding="utf-8"))
+    assert raw["SR_DEMO_MODE"] == "1"
+    assert raw["GUI_THEME"] == "obsidian_indigo"
+    assert raw["GUI_SIDEBAR_SHOW_IDS"] is True
+
+    st = gui_state.crear_estado_inicial(config_dir=tmp_path)
+    assert st["tema_activo"] == "obsidian_indigo"
+    assert st["sidebar_show_ids"] is True
+    assert st["consola_colapsada"] is True
+
+    # Tema desconocido hace fallback seguro a carbon_emerald
+    gui_theme.guardar_preferencia_local("GUI_THEME", "tema_inexistente", config_dir=tmp_path)
+    assert gui_theme.obtener_tema_inicial(config_dir=tmp_path) == "carbon_emerald"
+
+
+def test_gui_override_entorno_local_guardar_y_restaurar(tmp_path: Path) -> None:
+    import json
+
+    ent_local = tmp_path / "entorno.local.json"
+    ent_local.write_text(json.dumps({"GUI_THEME": "slate_violet"}, indent=2), encoding="utf-8")
+
+    ruta_guardada = guardar_override_entorno_local(
+        "SR_DATA_DIR", "datos_custom", config_dir=tmp_path
+    )
+    assert ruta_guardada == ent_local
+    raw = json.loads(ent_local.read_text(encoding="utf-8"))
+    assert raw["SR_DATA_DIR"] == "datos_custom"
+    assert raw["GUI_THEME"] == "slate_violet"
+
+    assert restaurar_override_entorno_local("SR_DATA_DIR", config_dir=tmp_path) is True
+    raw_after = json.loads(ent_local.read_text(encoding="utf-8"))
+    assert "SR_DATA_DIR" not in raw_after
+    assert raw_after["GUI_THEME"] == "slate_violet"
+
+    # Restaurar nuevamente cuando no existe devuelve False
+    assert restaurar_override_entorno_local("SR_DATA_DIR", config_dir=tmp_path) is False
+
+    # Clave no permitida lanza ValueError
+    with pytest.raises(ValueError):
+        guardar_override_entorno_local("CLAVE_PROHIBIDA", "x", config_dir=tmp_path)
+
 

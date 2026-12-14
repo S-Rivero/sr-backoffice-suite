@@ -239,15 +239,6 @@ def construir_tab_analytics(
                                 ui.notify,
                             ),
                         ).props("outline color=secondary dense no-caps").classes("text-xs")
-                        ui.button(
-                            "Abrir Listas de Costos",
-                            icon="folder",
-                            on_click=lambda: abrir_path_so(
-                                get_path("analytics_ecommerce", "3_Maestros/listas_de_costos"),
-                                True,
-                                ui.notify,
-                            ),
-                        ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
 
         # ----------------------------------------------------
         # SUB-TAB 2: ANÁLISIS DE INGRESOS

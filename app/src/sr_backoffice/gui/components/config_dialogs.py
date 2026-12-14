@@ -7,9 +7,11 @@ Incluyen vista previa en tiempo real (dry-run) antes de confirmar cambios en dis
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Tuple
+import json
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional, Tuple
 
-from sr_backoffice.core.paths import recargar_paths
+from sr_backoffice.core.paths import DIR_CONFIG, recargar_paths
 from sr_backoffice.core.sync_carpetas import (
     mover_modulo,
     previsualizar_mover_modulo,
@@ -17,6 +19,200 @@ from sr_backoffice.core.sync_carpetas import (
     renombrar_modulo,
 )
 from sr_backoffice.gui.components.ui_kit import status_badge
+
+CLAVES_ENTORNO_EDITABLES: Tuple[str, ...] = (
+    "SR_DATA_DIR",
+    "PROV_ARCHIVE_DIR",
+    "GOLDEN_MASTER_DIR",
+    "SR_DEMO_MODE",
+)
+
+
+def guardar_override_entorno_local(
+    clave: str,
+    valor: str,
+    config_dir: Optional[Path] = None,
+) -> Path:
+    """Guarda un override de clave editable en `entorno.local.json` preservando el resto."""
+    if clave not in CLAVES_ENTORNO_EDITABLES:
+        raise ValueError(f"Clave de entorno no editable: {clave}")
+    valor_limpio = str(valor).strip()
+    if not valor_limpio:
+        raise ValueError(f"El valor para {clave} no puede estar vacío.")
+
+    base_cfg = Path(config_dir) if config_dir is not None else DIR_CONFIG
+    ruta = base_cfg / "entorno.local.json"
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+
+    data: Dict[str, Any] = {}
+    if ruta.exists():
+        try:
+            raw = json.loads(ruta.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                data = raw
+        except Exception:
+            data = {}
+
+    data[clave] = valor_limpio
+    ruta.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return ruta
+
+
+def restaurar_override_entorno_local(
+    clave: str,
+    config_dir: Optional[Path] = None,
+) -> bool:
+    """Elimina un override de `entorno.local.json` para volver al valor default/heredado."""
+    if clave not in CLAVES_ENTORNO_EDITABLES:
+        raise ValueError(f"Clave de entorno no editable: {clave}")
+
+    base_cfg = Path(config_dir) if config_dir is not None else DIR_CONFIG
+    ruta = base_cfg / "entorno.local.json"
+    if not ruta.exists():
+        return False
+
+    try:
+        raw = json.loads(ruta.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or clave not in raw:
+            return False
+    except Exception:
+        return False
+
+    raw.pop(clave, None)
+    ruta.write_text(
+        json.dumps(raw, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return True
+
+
+def abrir_dialogo_editar_entorno_local(
+    clave: str,
+    etiqueta: str,
+    valor_actual: str,
+    origen_actual: str,
+    verificar_disponible: Callable[[], Tuple[bool, str]],
+    on_guardado: Callable[[], None],
+) -> None:
+    """Abre un diálogo seguro para editar o restaurar una clave en `entorno.local.json`."""
+    from nicegui import ui
+
+    ocupado, tarea = verificar_disponible()
+    if ocupado:
+        ui.notify(
+            f"Operación bloqueada: hay una tarea en ejecución ({tarea}). Esperá a que finalice.",
+            type="warning",
+            icon="lock",
+        )
+        return
+
+    with ui.dialog() as dlg, ui.card().classes("w-full max-w-lg sr-dialog-card p-5 gap-3"):
+        with ui.row().classes("w-full items-center justify-between gap-2"):
+            ui.label(f"Editar {etiqueta}").classes("text-sm font-bold sr-heading")
+            status_badge(clave, tone="muted", extra_classes="text-[10px] font-mono")
+
+        ui.label(
+            "Guarda un override local en app/config/entorno.local.json (ignorado por Git) "
+            "sin modificar entorno.json."
+        ).classes("text-xs sr-muted")
+
+        with ui.row().classes("items-center gap-2"):
+            ui.label("Origen activo:").classes("text-xs sr-muted")
+            status_badge(origen_actual, tone="info", extra_classes="text-[10px] font-mono")
+
+        if origen_actual in ("os.environ", ".env"):
+            ui.label(
+                f"Aviso: {origen_actual} tiene mayor precedencia que entorno.local.json; "
+                "el override local se aplicará cuando esa capa superior no esté definida."
+            ).classes("text-[11px] text-amber-500")
+
+        if clave == "SR_DEMO_MODE":
+            val_sel = valor_actual if valor_actual in ("0", "1") else "0"
+            campo_valor = ui.select(
+                options={
+                    "0": "0 — Modo Operativo Local",
+                    "1": "1 — Modo DEMO (Datasets sintéticos)",
+                },
+                value=val_sel,
+                label="Valor de SR_DEMO_MODE",
+            ).props("outlined dense").classes("w-full")
+        else:
+            campo_valor = ui.input(
+                label=f"Ruta local para {clave}",
+                value=valor_actual,
+                placeholder="Ruta absoluta o relativa a la raíz de la suite",
+            ).props("outlined dense").classes("w-full font-mono text-xs")
+
+        def _guardar() -> None:
+            ocupado_now, tarea_now = verificar_disponible()
+            if ocupado_now:
+                ui.notify(
+                    f"Operación bloqueada: hay una tarea en ejecución ({tarea_now}).",
+                    type="warning",
+                    icon="lock",
+                )
+                return
+            nuevo_val = str(campo_valor.value or "").strip()
+            if not nuevo_val:
+                ui.notify("Ingresá un valor válido o usá 'Restaurar default'.", type="warning")
+                return
+            try:
+                guardar_override_entorno_local(clave, nuevo_val)
+                recargar_paths()
+                on_guardado()
+                ui.notify(
+                    f"{clave} guardado en entorno.local.json y rutas recargadas.",
+                    type="positive",
+                    icon="check_circle",
+                )
+                dlg.close()
+            except Exception as exc:
+                ui.notify(f"No se pudo guardar {clave}: {exc}", type="negative")
+
+        def _restaurar() -> None:
+            ocupado_now, tarea_now = verificar_disponible()
+            if ocupado_now:
+                ui.notify(
+                    f"Operación bloqueada: hay una tarea en ejecución ({tarea_now}).",
+                    type="warning",
+                    icon="lock",
+                )
+                return
+            try:
+                eliminado = restaurar_override_entorno_local(clave)
+                recargar_paths()
+                on_guardado()
+                msg = (
+                    f"Override local de {clave} eliminado (restaurado a default)."
+                    if eliminado
+                    else f"{clave} no tenía override local; rutas recargadas."
+                )
+                ui.notify(msg, type="info", icon="restore")
+                dlg.close()
+            except Exception as exc:
+                ui.notify(f"No se pudo restaurar {clave}: {exc}", type="negative")
+
+        with ui.row().classes("w-full items-center justify-between gap-2 mt-2 flex-wrap"):
+            ui.button(
+                "Restaurar default",
+                icon="restore",
+                on_click=_restaurar,
+            ).props("outline dense no-caps").classes("text-xs sr-border sr-muted")
+
+            with ui.row().classes("items-center gap-2"):
+                ui.button("Cancelar", on_click=dlg.close).props("flat dense no-caps").classes(
+                    "text-xs sr-muted"
+                )
+                ui.button(
+                    "Guardar",
+                    icon="save",
+                    on_click=_guardar,
+                ).props("color=primary dense no-caps").classes("text-xs px-3 font-bold")
+
+    dlg.open()
 
 
 def abrir_dialogo_mover_modulo(

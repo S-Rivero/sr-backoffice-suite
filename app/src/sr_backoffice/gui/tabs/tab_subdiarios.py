@@ -90,14 +90,17 @@ def construir_tab_subdiarios(
                         ).classes("text-xs sr-muted")
                     ui.icon("balance", size="26px", color="primary")
 
-                # Toggle Compras ↔ Ventas
-                with ui.row().classes("w-full items-center gap-3"):
+                # Toggle Compras ↔ Ventas (contenedor con alto contraste Dark/Light)
+                with ui.row().classes("w-full items-center gap-3 flex-wrap"):
                     ui.label("Tipo de Subdiario:").classes("text-xs font-semibold sr-muted")
-                    ui.toggle(
-                        {"compras": "🛍️ Compras", "ventas": "📈 Ventas"},
-                        value=state["sub_arca_tipo"],
-                        on_change=lambda e: state.update({"sub_arca_tipo": e.value}),
-                    ).props("no-caps dense toggle-color=primary").classes("text-xs font-bold")
+                    with ui.row().classes("sr-toggle-wrap items-center gap-0"):
+                        ui.toggle(
+                            {"compras": "🛍️ Compras", "ventas": "📈 Ventas"},
+                            value=state["sub_arca_tipo"],
+                            on_change=lambda e: state.update({"sub_arca_tipo": e.value}),
+                        ).props(
+                            "no-caps dense unelevated toggle-color=primary toggle-text-color=white"
+                        ).classes("text-xs font-bold")
 
                 # --- BLOQUE MODALIDAD COMPRAS ---
                 box_compras = ui.column().classes("w-full gap-3")

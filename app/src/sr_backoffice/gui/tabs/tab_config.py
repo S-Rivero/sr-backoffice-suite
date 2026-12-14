@@ -19,11 +19,13 @@ from sr_backoffice.core.paths import (
 )
 from sr_backoffice.core.sync_carpetas import mover_orden_gui
 from sr_backoffice.gui.components.config_dialogs import (
+    abrir_dialogo_editar_entorno_local,
     abrir_dialogo_mover_modulo,
     abrir_dialogo_renombrar_modulo,
 )
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
+from sr_backoffice.gui.theme import guardar_preferencia_local
 from sr_backoffice.services import ejecutar_servicio
 
 _TONO_ORIGEN: Dict[str, str] = {
@@ -167,33 +169,48 @@ def construir_tab_config(
         mod_json = DIR_CONFIG / "modulos.json"
         ent_json = DIR_CONFIG / "entorno.json"
 
-        _, origen_datos = ent_origen.get("SR_DATA_DIR", ("", "default"))
-        _, origen_prov = ent_origen.get("PROV_ARCHIVE_DIR", ("", "default"))
-        _, origen_golden = ent_origen.get("GOLDEN_MASTER_DIR", ("", "default"))
+        val_datos, origen_datos = ent_origen.get("SR_DATA_DIR", ("", "default"))
+        val_prov, origen_prov = ent_origen.get("PROV_ARCHIVE_DIR", ("", "default"))
+        val_golden, origen_golden = ent_origen.get("GOLDEN_MASTER_DIR", ("", "default"))
         demo_val, origen_demo = ent_origen.get("SR_DEMO_MODE", ("0", "default"))
 
-        # 1. Tarjeta de Entorno Activo con origen
+        # 1. Tarjeta de Entorno Activo con origen y edición segura
         with section_card("p-4"):
             with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
                 ui.label("🧭 Entorno Activo").classes("text-sm font-bold sr-heading")
-                status_badge(
-                    f"SR_DEMO_MODE={demo_val} ({origen_demo})",
-                    tone=_TONO_ORIGEN.get(origen_demo, "muted"),
-                )
+                with ui.row().classes("items-center gap-1.5"):
+                    status_badge(
+                        f"SR_DEMO_MODE={demo_val} ({origen_demo})",
+                        tone=_TONO_ORIGEN.get(origen_demo, "muted"),
+                    )
+                    ui.button(
+                        "Editar",
+                        icon="edit",
+                        on_click=lambda v=demo_val, o=origen_demo: abrir_dialogo_editar_entorno_local(
+                            clave="SR_DEMO_MODE",
+                            etiqueta="Modo DEMO (SR_DEMO_MODE)",
+                            valor_actual=v,
+                            origen_actual=o,
+                            verificar_disponible=verificar_disponible,
+                            on_guardado=panel_rutas_core.refresh,
+                        ),
+                    ).props("outline dense no-caps").classes(
+                        "text-[11px] px-2 sr-border sr-text"
+                    ).tooltip("Editar SR_DEMO_MODE en entorno.local.json")
 
             filas_entorno = (
-                ("Raíz Suite", DIR_SUITE, True, "default"),
-                ("Raíz Datos (datos/)", datos_root, True, origen_datos),
-                ("Archivo Proveedores (PROV_ARCHIVE_DIR)", prov_arch, True, origen_prov),
-                ("Golden Master (GOLDEN_MASTER_DIR)", golden_dir, True, origen_golden),
-                ("Config Módulos (modulos.json)", mod_json, False, "default"),
-                ("Config Entorno (entorno.json)", ent_json, False, "entorno.json"),
+                ("Raíz Suite", DIR_SUITE, True, "default", None, ""),
+                ("Raíz Datos (datos/)", datos_root, True, origen_datos, "SR_DATA_DIR", val_datos or str(datos_root)),
+                ("Archivo Proveedores (PROV_ARCHIVE_DIR)", prov_arch, True, origen_prov, "PROV_ARCHIVE_DIR", val_prov or (str(prov_arch) if prov_arch else "")),
+                ("Golden Master (GOLDEN_MASTER_DIR)", golden_dir, True, origen_golden, "GOLDEN_MASTER_DIR", val_golden or (str(golden_dir) if golden_dir else "")),
+                ("Config Módulos (modulos.json)", mod_json, False, "default", None, ""),
+                ("Config Entorno (entorno.json)", ent_json, False, "entorno.json", None, ""),
             )
-            for etiqueta, ruta_item, es_dir_item, origen in filas_entorno:
+            for etiqueta, ruta_item, es_dir_item, origen, clave_env, val_raw in filas_entorno:
                 with ui.row().classes(
                     "w-full items-center justify-between sr-card-alt px-3 py-2 gap-2"
                 ):
-                    with ui.column().classes("gap-0.5 flex-1 overflow-hidden"):
+                    with ui.column().classes("gap-0.5 flex-1 min-w-0 overflow-hidden"):
                         with ui.row().classes("items-center gap-2 flex-wrap"):
                             ui.label(etiqueta).classes("text-xs font-semibold sr-heading")
                             status_badge(
@@ -204,13 +221,56 @@ def construir_tab_config(
                         ui.label(str(ruta_item) if ruta_item else "(no configurado)").classes(
                             "text-[11px] font-mono sr-primary-text truncate"
                         )
-                    if ruta_item is not None:
-                        ui.button(
-                            icon="folder_open" if es_dir_item else "description",
-                            on_click=lambda p=ruta_item, d=es_dir_item: abrir_path_so(
-                                p, d, ui.notify
-                            ),
-                        ).props("flat dense").classes("sr-primary-text").tooltip(f"Abrir {etiqueta}")
+                    with ui.row().classes("items-center gap-1 flex-nowrap"):
+                        if clave_env is not None:
+                            ui.button(
+                                "Editar",
+                                icon="edit",
+                                on_click=lambda k=clave_env, et=etiqueta, v=val_raw, o=origen: abrir_dialogo_editar_entorno_local(
+                                    clave=k,
+                                    etiqueta=et,
+                                    valor_actual=v,
+                                    origen_actual=o,
+                                    verificar_disponible=verificar_disponible,
+                                    on_guardado=panel_rutas_core.refresh,
+                                ),
+                            ).props("outline dense no-caps").classes(
+                                "text-[11px] px-2 sr-border sr-text"
+                            ).tooltip(f"Editar {clave_env} en entorno.local.json")
+                        if ruta_item is not None:
+                            ui.button(
+                                icon="folder_open" if es_dir_item else "description",
+                                on_click=lambda p=ruta_item, d=es_dir_item: abrir_path_so(
+                                    p, d, ui.notify
+                                ),
+                            ).props("flat dense").classes("sr-primary-text").tooltip(
+                                f"Abrir {etiqueta}"
+                            )
+
+        # 1.5 Tarjeta compacta: Preferencias de Interfaz (Local)
+        with section_card("p-4"):
+            with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
+                with ui.column().classes("gap-0.5"):
+                    ui.label("🎨 Preferencias de Interfaz (Local)").classes(
+                        "text-sm font-bold sr-heading"
+                    )
+                    ui.label(
+                        "Preferencias visuales guardadas localmente en app/config/entorno.local.json."
+                    ).classes("text-[11px] sr-muted")
+
+                def _on_toggle_sidebar_ids(e: Any) -> None:
+                    mostrar = bool(e.value)
+                    state["sidebar_show_ids"] = mostrar
+                    guardar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", mostrar)
+                    cb_ids = log_console_ref.get("set_sidebar_show_ids")
+                    if callable(cb_ids):
+                        cb_ids(mostrar)
+
+                ui.switch(
+                    "Mostrar IDs numéricos (01..07) en barra lateral",
+                    value=bool(state.get("sidebar_show_ids", False)),
+                    on_change=_on_toggle_sidebar_ids,
+                ).props("dense color=primary").classes("text-xs sr-text")
 
         # 2. Panel vivo de Módulos Registrados
         mods = listar_modulos(orden="id")

@@ -42,6 +42,7 @@ from sr_backoffice.gui.theme import (  # noqa: E402
     DEFAULT_THEME_KEY,
     aplicar_tema,
     inyectar_estilos_base,
+    obtener_tema,
 )
 
 __all__ = [
@@ -101,8 +102,10 @@ def construir_interfaz() -> None:
 
     state = crear_estado_inicial()
     inyectar_estilos_base()
-    dark_mode_ctrl = ui.dark_mode(value=True)
-    aplicar_tema(state.get("tema_activo", DEFAULT_THEME_KEY), dark_mode_ctrl)
+    tema_inicial = state.get("tema_activo", DEFAULT_THEME_KEY)
+    spec_inicial = obtener_tema(tema_inicial)
+    dark_mode_ctrl = ui.dark_mode(value=bool(spec_inicial["is_dark"]))
+    aplicar_tema(tema_inicial, dark_mode_ctrl)
 
     log_console_ref: Dict[str, Any] = {
         "log": None,
@@ -123,7 +126,18 @@ def construir_interfaz() -> None:
 
     # Sidebar izquierda agrupada por dominio (D1)
     nav_items: Dict[str, Any] = {}
+    nav_id_badges: List[Any] = []
     panels_ref: Dict[str, Any] = {"widget": None}
+
+    def _actualizar_sidebar_ids(mostrar: bool) -> None:
+        state["sidebar_show_ids"] = bool(mostrar)
+        for badge_id in nav_id_badges:
+            if mostrar:
+                badge_id.classes(remove="hidden")
+            else:
+                badge_id.classes(add="hidden")
+
+    log_console_ref["set_sidebar_show_ids"] = _actualizar_sidebar_ids
 
     def _seleccionar_vista(slug_destino: str) -> None:
         state["vista_activa"] = slug_destino
@@ -165,7 +179,10 @@ def construir_interfaz() -> None:
                                 ui.label(mod_info["tab_gui"]).classes(
                                     "text-xs truncate"
                                 )
-                            ui.label(mod_id).classes("sr-nav-id")
+                            id_badge = ui.label(mod_id).classes("sr-nav-id")
+                            if not state.get("sidebar_show_ids", False):
+                                id_badge.classes(add="hidden")
+                            nav_id_badges.append(id_badge)
 
                         item_row.on("click", lambda _, s=slug: _seleccionar_vista(s))
                         nav_items[slug] = item_row
@@ -191,8 +208,8 @@ def construir_interfaz() -> None:
                 "w-full text-xs mt-1 sr-border sr-text"
             )
 
-    # Workspace central (100% del ancho disponible, consola abajo)
-    with ui.column().classes("w-full p-5 max-w-[1440px] mx-auto gap-4"):
+    # Workspace central (flex-1 + consola plegable anclada al pie del área principal)
+    with ui.column().classes("w-full flex-1 p-5 max-w-[1440px] mx-auto gap-4"):
         with ui.tab_panels(value=primer_slug).props("animated=false").classes(
             "w-full bg-transparent p-0"
         ) as tab_panels:
@@ -207,7 +224,7 @@ def construir_interfaz() -> None:
             with ui.tab_panel("_config").classes("p-0 gap-4"):
                 construir_tab_config(state, ejecutar_tarea, log_console_ref)
 
-    # Drawer inferior plegable y colapsable (D2)
+    # Consola plegable al pie del workspace (sidebar ocupa 100% hasta el borde inferior)
     construir_panel_consola(log_console_ref, state=state)
 
 

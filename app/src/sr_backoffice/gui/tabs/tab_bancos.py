@@ -70,14 +70,14 @@ def construir_tab_bancos(
     if state.get("banco_sel") not in bancos_opts and bancos_opts:
         state["banco_sel"] = bancos_opts[0]
 
-    hdr_refs = page_header(
+    page_header(
         emoji="🏛️",
         titulo="Conciliación Bancaria Unificada",
         subtitulo=(
             f"Cruza {erp_nom} (.xls/.xlsx) vs Extractos (.csv/.xlsx) para "
             f"{bancos_lista_txt} con Leave-k-Out y auditoría PDF."
         ),
-        periodo_badge=(f"Período Global: {state['mes']}/{state['anio']}", "primary"),
+        periodo_badge=("Auto / Selector propio", "info"),
         folder_buttons=[
             (
                 "Entrada",
@@ -95,11 +95,6 @@ def construir_tab_bancos(
             ),
         ],
     )
-    badge_per = hdr_refs.get("periodo_badge")
-    if badge_per is not None:
-        log_console_ref.setdefault("on_periodo_change", []).append(
-            lambda m, a, b=badge_per: setattr(b, "text", f"Período Global: {m}/{a}")
-        )
 
     def run_conciliacion_bancaria(
         banco_target: Optional[str] = None,
@@ -302,26 +297,26 @@ def construir_tab_bancos(
                                 "text-xs sr-muted font-mono"
                             )
 
-                        with ui.column().classes("gap-1 flex-1 min-w-[200px]"):
+                        with ui.column().classes("gap-1 flex-1 min-w-[200px] overflow-hidden"):
                             for ok_flag, pref, nombre_f in (
-                                (f["tiene_erp"], erp_nom, f["erp_nombre"][:34]),
-                                (f["tiene_banco"], "Banco", f["banco_nombre"][:34]),
+                                (f["tiene_erp"], erp_nom, f["erp_nombre"]),
+                                (f["tiene_banco"], "Banco", f["banco_nombre"]),
                             ):
-                                with ui.row().classes("items-center gap-1.5"):
+                                with ui.row().classes("items-center gap-1.5 w-full min-w-0 flex-nowrap"):
                                     ui.icon(
                                         "check_circle" if ok_flag else "cancel",
                                         size="15px",
                                         color="positive" if ok_flag else "negative",
-                                    )
+                                    ).classes("shrink-0")
                                     ui.label(f"{pref}: {nombre_f}").classes(
-                                        "text-xs sr-text truncate"
-                                    )
+                                        "text-xs sr-text truncate min-w-0"
+                                    ).tooltip(f"{pref}: {nombre_f}")
                             if f["tiene_pdf"]:
-                                with ui.row().classes("items-center gap-1.5"):
-                                    ui.icon("verified", size="15px", color="secondary")
-                                    ui.label(f"PDF Oficial: {f['pdf_nombre'][:30]}").classes(
-                                        "text-xs sr-primary-text font-semibold truncate"
-                                    )
+                                with ui.row().classes("items-center gap-1.5 w-full min-w-0 flex-nowrap"):
+                                    ui.icon("verified", size="15px", color="secondary").classes("shrink-0")
+                                    ui.label(f"PDF Oficial: {f['pdf_nombre']}").classes(
+                                        "text-xs sr-primary-text font-semibold truncate min-w-0"
+                                    ).tooltip(f"PDF Oficial: {f['pdf_nombre']}")
 
                         with ui.column().classes("gap-1 items-end min-w-[155px]"):
                             badge_map = {

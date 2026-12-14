@@ -68,11 +68,11 @@ def crear_ejecutor_tareas(
 
         actualizar_status_badge(
             status_pill,
-            f"Ejecutando: {nombre} ({periodo_str})",
+            f"Ejecutando: {nombre}",
             tone="primary",
         )
         if mini_status is not None:
-            mini_status.text = f"Ejecutando: {nombre} ({periodo_str})..."
+            mini_status.text = f"Ejecutando: {nombre}..."
 
         if log_w is not None:
             log_w.push("\n====================================================")
@@ -109,7 +109,7 @@ def crear_ejecutor_tareas(
                 )
 
             resumen_pill = (
-                f"Última: {nombre} ({periodo_str} · {estado_txt} · {res.duracion_seg:.1f}s)"
+                f"Última: {nombre} · {estado_txt} · {res.duracion_seg:.1f}s"
             )
             state["ultima_tarea"] = {
                 "nombre": nombre,
@@ -153,13 +153,13 @@ def construir_panel_consola(
     log_console_ref: Dict[str, Any],
     state: Optional[Dict[str, Any]] = None,
 ) -> None:
-    """Construye el drawer inferior plegable y colapsable con la consola de logs en vivo."""
+    """Construye la consola plegable al pie del workspace (sin bloquear la sidebar)."""
     from nicegui import ui
 
-    colapsada_inicial = bool(state.get("consola_colapsada", False)) if state else False
+    colapsada_inicial = bool(state.get("consola_colapsada", True)) if state else True
     estado_drawer = {"colapsada": colapsada_inicial}
 
-    with ui.footer(elevated=False).classes("sr-footer p-0"):
+    with ui.column().classes("w-full sr-footer sticky bottom-0 z-20 shrink-0 p-0 gap-0"):
         with ui.column().classes("w-full gap-0"):
             # Barra de progreso indeterminada (visible solo mientras corre una tarea)
             progress_bar = ui.linear_progress(show_value=False).props(

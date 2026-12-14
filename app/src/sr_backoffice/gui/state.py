@@ -5,7 +5,13 @@ SR BackOffice Suite — Estado Reactivo de Sesión y Constantes de Branding.
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+from sr_backoffice.gui.theme import (
+    cargar_preferencia_local,
+    obtener_tema_inicial,
+)
 
 APP_TITLE = "SR BackOffice Suite"
 APP_SUBTITLE = "Operaciones, Finanzas & E-Commerce"
@@ -37,16 +43,39 @@ def desplazar_periodo(state: Dict[str, Any], delta_meses: int) -> Tuple[str, str
     return nuevo_mes_str, nuevo_anio_str
 
 
-def crear_estado_inicial(ahora: Optional[datetime] = None) -> Dict[str, Any]:
+def _normalizar_bool(valor: Any, default: bool = False) -> bool:
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float)):
+        return bool(valor)
+    if isinstance(valor, str):
+        v = valor.strip().lower()
+        if v in ("1", "true", "yes", "si", "sí", "on"):
+            return True
+        if v in ("0", "false", "no", "off", ""):
+            return False
+    return default
+
+
+def crear_estado_inicial(
+    ahora: Optional[datetime] = None,
+    config_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
     """Genera el diccionario de estado reactivo compartido por la sesión GUI."""
     mes_default, anio_default = calcular_periodo_mes_anterior(ahora)
+    tema_inicial = obtener_tema_inicial(config_dir=config_dir)
+    sidebar_ids = _normalizar_bool(
+        cargar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", False, config_dir=config_dir),
+        default=False,
+    )
 
     return {
         "mes": mes_default,
         "anio": anio_default,
-        "tema_activo": "carbon_emerald",
+        "tema_activo": tema_inicial,
         "vista_activa": None,
-        "consola_colapsada": False,
+        "consola_colapsada": True,
+        "sidebar_show_ids": sidebar_ids,
         "ultima_tarea": None,
         "ignorar_facturas": False,
         "ignorar_movs": False,
