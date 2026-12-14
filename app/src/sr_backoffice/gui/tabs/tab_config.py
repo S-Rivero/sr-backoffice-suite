@@ -1,7 +1,7 @@
 """
 SR BackOffice Suite — Pestaña Final: Configuración, Rutas y Personalización.
 
-Patrón Master–Detail compacto con `ui.splitter` redimensionable:
+Patrón Master–Detail compacto con transición suave y scroll interno exclusivo:
 - Panel derecho CERRADO por defecto al ingresar.
 - 4 secciones en orden fijo:
   1. 🎨 Preferencias de Interfaz
@@ -119,6 +119,8 @@ def construir_tab_config(
     from nicegui import ui
 
     seccion_activa: Dict[str, Optional[str]] = {"key": None}
+    ultima_seccion_render: Dict[str, Optional[str]] = {"key": None}
+    layout_refs: Dict[str, Any] = {"lista": None, "inspector": None}
 
     def verificar_disponible() -> Tuple[bool, str]:
         return esta_ocupado_runner(state, log_console_ref)
@@ -127,6 +129,31 @@ def construir_tab_config(
         cb_refresh = log_console_ref.get("refresh_sidebar")
         if callable(cb_refresh):
             cb_refresh()
+
+    def _refrescar_vistas() -> None:
+        panel_lista_secciones.refresh()
+        if seccion_activa["key"] is not None:
+            panel_inspector_contenido.refresh()
+
+    def _aplicar_clases_panel(abierto: bool) -> None:
+        col_lista = layout_refs.get("lista")
+        col_inspector = layout_refs.get("inspector")
+        if col_lista is not None:
+            if abierto:
+                col_lista.classes(remove="w-full", add="w-[36%] min-w-[300px]")
+            else:
+                col_lista.classes(remove="w-[36%] min-w-[300px]", add="w-full")
+        if col_inspector is not None:
+            if abierto:
+                col_inspector.classes(
+                    remove="w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0",
+                    add="w-[64%] opacity-100 translate-x-0 ml-4",
+                )
+            else:
+                col_inspector.classes(
+                    remove="w-[64%] opacity-100 translate-x-0 ml-4",
+                    add="w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0",
+                )
 
     def _obtener_categorias_estado() -> Tuple[List[str], Dict[str, str]]:
         cats = state.get("sidebar_categorias")
@@ -151,13 +178,13 @@ def construir_tab_config(
         }
         guardar_config_sidebar(orden=nuevo_orden, asignacion=nueva_asig)
         _refrescar_sidebar_en_vivo()
-        panel_config_master_detail.refresh()
+        _refrescar_vistas()
 
     def _on_cambio_aplicado(requiere_sidebar_refresh: bool) -> None:
         recargar_paths()
         if requiere_sidebar_refresh:
             _refrescar_sidebar_en_vivo()
-        panel_config_master_detail.refresh()
+        _refrescar_vistas()
         ui.notify(
             "Cambio aplicado y sincronizado en vivo.",
             type="positive",
@@ -174,7 +201,7 @@ def construir_tab_config(
             f"| Renombres sincronizados: {len(renombres)}"
         )
         _refrescar_sidebar_en_vivo()
-        panel_config_master_detail.refresh()
+        _refrescar_vistas()
         return True
 
     def disparar_sync_carpetas() -> Any:
@@ -191,7 +218,7 @@ def construir_tab_config(
     def recargar_vista_rutas() -> None:
         recargar_paths()
         _refrescar_sidebar_en_vivo()
-        panel_config_master_detail.refresh()
+        _refrescar_vistas()
         ui.notify(
             "Configuración de rutas y entorno recargada.",
             type="info",
@@ -208,13 +235,13 @@ def construir_tab_config(
                 type="warning",
                 icon="lock",
             )
-            panel_config_master_detail.refresh()
+            _refrescar_vistas()
             return
         try:
             mover_orden_gui(slug, nuevo_orden)
             recargar_paths()
             _refrescar_sidebar_en_vivo()
-            panel_config_master_detail.refresh()
+            _refrescar_vistas()
             ui.notify(
                 f"Orden de navegación actualizado en vivo ({slug} → GUI #{nuevo_orden}).",
                 type="positive",
@@ -223,15 +250,22 @@ def construir_tab_config(
             )
         except Exception as exc:
             ui.notify(f"No se pudo cambiar orden GUI: {exc}", type="negative")
-            panel_config_master_detail.refresh()
+            _refrescar_vistas()
 
     def _toggle_seccion(key: str) -> None:
-        seccion_activa["key"] = None if seccion_activa["key"] == key else key
-        panel_config_master_detail.refresh()
+        if seccion_activa["key"] == key:
+            _cerrar_inspector()
+            return
+        seccion_activa["key"] = key
+        ultima_seccion_render["key"] = key
+        _aplicar_clases_panel(True)
+        panel_lista_secciones.refresh()
+        panel_inspector_contenido.refresh()
 
     def _cerrar_inspector() -> None:
         seccion_activa["key"] = None
-        panel_config_master_detail.refresh()
+        _aplicar_clases_panel(False)
+        panel_lista_secciones.refresh()
 
     def _abrir_dialogo_renombrar_categoria(nombre_actual: str) -> None:
         with ui.dialog() as dlg, ui.card().classes("w-full max-w-md sr-dialog-card p-5 gap-3"):
@@ -300,7 +334,7 @@ def construir_tab_config(
                 state["sidebar_mode"] = nuevo_modo
                 guardar_config_sidebar(mode=nuevo_modo)
                 _refrescar_sidebar_en_vivo()
-                panel_config_master_detail.refresh()
+                _refrescar_vistas()
 
             with ui.row().classes("sr-toggle-wrap"):
                 ui.toggle(
@@ -333,7 +367,7 @@ def construir_tab_config(
                     cb_ids(mostrar)
                 else:
                     _refrescar_sidebar_en_vivo()
-                panel_config_master_detail.refresh()
+                _refrescar_vistas()
 
             ui.switch(
                 value=show_ids_actual,
@@ -357,7 +391,7 @@ def construir_tab_config(
                     state["tema_activo"] = t_key
                     aplicar_tema(t_key)
                     guardar_preferencia_local("GUI_THEME", t_key)
-                    panel_config_master_detail.refresh()
+                    _refrescar_vistas()
 
             with ui.element("div").classes("w-full grid grid-cols-1 sm:grid-cols-2 gap-2"):
                 for t_key in THEME_ORDER:
@@ -403,7 +437,7 @@ def construir_tab_config(
                     state["sidebar_mode"] = "categorias"
                     guardar_config_sidebar(mode="categorias")
                     _refrescar_sidebar_en_vivo()
-                    panel_config_master_detail.refresh()
+                    _refrescar_vistas()
 
                 ui.button(
                     "Activar Por categorías",
@@ -564,7 +598,7 @@ def construir_tab_config(
                     "asignacion": dict(cfg_fresh["asignacion"]),
                 }
                 _refrescar_sidebar_en_vivo()
-                panel_config_master_detail.refresh()
+                _refrescar_vistas()
                 ui.notify(
                     "Categorías de la barra lateral restauradas a valores por defecto.",
                     type="info",
@@ -691,7 +725,7 @@ def construir_tab_config(
                         valor_actual=v,
                         origen_actual=o,
                         verificar_disponible=verificar_disponible,
-                        on_guardado=panel_config_master_detail.refresh,
+                        on_guardado=_refrescar_vistas,
                     ),
                 ).props("outline dense no-caps").classes(
                     "text-[11px] px-2 sr-border sr-text"
@@ -737,7 +771,7 @@ def construir_tab_config(
                                 valor_actual=v,
                                 origen_actual=o,
                                 verificar_disponible=verificar_disponible,
-                                on_guardado=panel_config_master_detail.refresh,
+                                on_guardado=_refrescar_vistas,
                             ),
                         ).props("outline dense no-caps").classes(
                             "text-[11px] px-2 sr-border sr-text"
@@ -764,7 +798,7 @@ def construir_tab_config(
     )
 
     @ui.refreshable
-    def panel_config_master_detail() -> None:
+    def panel_lista_secciones() -> None:
         ent_origen = cargar_entorno_con_origen()
         mods = listar_modulos(orden="id")
         total_mods = len(mods)
@@ -796,90 +830,89 @@ def construir_tab_config(
             ),
         }
 
-        def _render_lista_secciones() -> None:
-            with ui.column().classes("w-full gap-2.5"):
-                for idx_sec, (key, emoji, titulo, desc) in enumerate(_SECCIONES_CONFIG, start=1):
-                    es_activa = seccion_activa["key"] == key
-                    extra_cls = " sr-config-row-active" if es_activa else ""
-                    badge_txt, badge_tone = resumen_por_key[key]
+        with ui.column().classes("w-full gap-2.5"):
+            for idx_sec, (key, emoji, titulo, desc) in enumerate(_SECCIONES_CONFIG, start=1):
+                es_activa = seccion_activa["key"] == key
+                extra_cls = " sr-config-row-active" if es_activa else ""
+                badge_txt, badge_tone = resumen_por_key[key]
 
-                    with ui.row().classes(
-                        f"sr-config-row items-center justify-between px-4 py-3 gap-3{extra_cls}"
-                    ) as fila:
-                        with ui.row().classes("items-center gap-3 min-w-0 flex-1"):
-                            ui.label(emoji).classes("text-lg leading-none")
-                            with ui.column().classes("gap-0.5 min-w-0 flex-1"):
-                                ui.label(f"{idx_sec}. {titulo}").classes(
-                                    "text-sm font-bold sr-heading truncate"
-                                )
-                                ui.label(desc).classes("text-[11px] sr-muted truncate")
-
-                        with ui.row().classes("items-center gap-2 flex-nowrap"):
+                with ui.row().classes(
+                    f"sr-config-row items-center justify-between px-3.5 py-3 gap-2.5 flex-nowrap{extra_cls}"
+                ) as fila:
+                    ui.label(emoji).classes("text-lg leading-none shrink-0 self-start mt-0.5")
+                    with ui.column().classes("gap-1 min-w-0 flex-1"):
+                        ui.label(f"{idx_sec}. {titulo}").classes(
+                            "text-sm font-bold sr-heading leading-snug"
+                        )
+                        ui.label(desc).classes("text-[11px] sr-muted leading-snug")
+                        with ui.row().classes("items-center flex-wrap gap-1.5 pt-0.5"):
                             status_badge(
                                 badge_txt,
                                 tone=badge_tone,
-                                extra_classes="text-[10px] py-0.5 px-2",
+                                extra_classes="text-[10px] py-0.5 px-2 max-w-full whitespace-normal",
                             )
-                            ui.icon(
-                                "chevron_right" if not es_activa else "keyboard_double_arrow_right",
-                                size="18px",
-                            ).classes("sr-muted")
+                    ui.icon(
+                        "chevron_right" if not es_activa else "keyboard_double_arrow_right",
+                        size="18px",
+                    ).classes("sr-muted shrink-0")
 
-                    fila.on("click", lambda _, k=key: _toggle_seccion(k))
+                fila.on("click", lambda _, k=key: _toggle_seccion(k))
 
-                if seccion_activa["key"] is None:
-                    ui.label(
-                        "Seleccioná una sección para abrir su editor lateral redimensionable (sin tapar la barra de navegación)."
-                    ).classes("text-[11px] sr-muted px-1 pt-1")
+            if seccion_activa["key"] is None:
+                ui.label(
+                    "Seleccioná una sección para abrir su editor lateral con scroll interno (sin tapar la barra de navegación)."
+                ).classes("text-[11px] sr-muted px-1 pt-1")
 
-        def _render_panel_inspector(key_activa: str) -> None:
-            meta = next((s for s in _SECCIONES_CONFIG if s[0] == key_activa), None)
-            if meta is None:
-                return
-            _, emoji, titulo, desc = meta
-            with section_card("p-4 gap-3"):
-                with ui.row().classes(
-                    "w-full items-start justify-between gap-2 pb-2 border-b sr-border"
-                ):
-                    with ui.column().classes("gap-0.5 min-w-0 flex-1"):
-                        ui.label(f"{emoji} {titulo}").classes(
-                            "text-sm font-bold sr-heading"
-                        )
-                        ui.label(desc).classes("text-[11px] sr-muted")
-                    ui.button(
-                        "Cerrar",
-                        icon="close",
-                        on_click=_cerrar_inspector,
-                    ).props("outline dense no-caps").classes(
-                        "text-xs px-2.5 sr-border sr-muted"
-                    )
+    @ui.refreshable
+    def panel_inspector_contenido() -> None:
+        key_render = seccion_activa["key"] or ultima_seccion_render["key"]
+        if not key_render:
+            return
+        meta = next((s for s in _SECCIONES_CONFIG if s[0] == key_render), None)
+        if meta is None:
+            return
+        _, emoji, titulo, desc = meta
 
-                if key_activa == "preferencias":
-                    _render_editor_preferencias()
-                elif key_activa == "sidebar":
-                    _render_editor_sidebar()
-                elif key_activa == "modulos":
-                    _render_editor_modulos(mods)
-                elif key_activa == "rutas":
-                    _render_editor_rutas(ent_origen)
+        # Cabecera fija del panel inspector
+        with ui.row().classes(
+            "w-full items-start justify-between gap-2 px-4 pt-4 pb-3 border-b sr-border shrink-0"
+        ):
+            with ui.column().classes("gap-0.5 min-w-0 flex-1"):
+                ui.label(f"{emoji} {titulo}").classes("text-sm font-bold sr-heading")
+                ui.label(desc).classes("text-[11px] sr-muted")
+            ui.button(
+                "Cerrar",
+                icon="close",
+                on_click=_cerrar_inspector,
+            ).props("outline dense no-caps").classes("text-xs px-2.5 sr-border sr-muted shrink-0")
 
-        activa = seccion_activa["key"]
-        if activa is None:
-            _render_lista_secciones()
-        else:
-            with ui.splitter(value=36, limits=(24, 58)).classes(
-                "w-full sr-splitter items-stretch"
-            ) as splitter:
-                with splitter.before:
-                    with ui.column().classes("w-full pr-3"):
-                        _render_lista_secciones()
-                with splitter.after:
-                    with ui.column().classes("w-full pl-3"):
-                        _render_panel_inspector(activa)
+        # Cuerpo scrolleable exclusivo del panel derecho
+        with ui.column().classes(
+            "w-full flex-1 min-h-0 overflow-y-auto sr-inspector-scroll p-4 gap-3"
+        ):
+            if key_render == "preferencias":
+                _render_editor_preferencias()
+            elif key_render == "sidebar":
+                _render_editor_sidebar()
+            elif key_render == "modulos":
+                _render_editor_modulos(listar_modulos(orden="id"))
+            elif key_render == "rutas":
+                _render_editor_rutas(cargar_entorno_con_origen())
+
+    # Contenedor horizontal estable: la lista y el inspector transicionan suavemente sin desmontarse
+    with ui.row().classes("w-full flex-nowrap items-start gap-0"):
+        with ui.column().classes("sr-config-master w-full shrink-0 gap-0") as col_lista:
+            layout_refs["lista"] = col_lista
+            panel_lista_secciones()
+
+        with ui.column().classes(
+            "sr-config-inspector min-w-0 w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0 gap-0"
+        ) as col_inspector:
+            layout_refs["inspector"] = col_inspector
+            with section_card("p-0 gap-0 h-[calc(100vh-235px)] flex flex-col overflow-hidden"):
+                panel_inspector_contenido()
 
     if isinstance(log_console_ref, dict):
         log_console_ref.setdefault("on_tema_change", []).append(
-            lambda _k: panel_config_master_detail.refresh()
+            lambda _k: _refrescar_vistas()
         )
-
-    panel_config_master_detail()

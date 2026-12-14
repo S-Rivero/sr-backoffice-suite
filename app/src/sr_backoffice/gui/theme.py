@@ -200,11 +200,15 @@ def _generar_css_temas() -> str:
 
     bloques.append(
         """
+html {
+  scrollbar-gutter: stable;
+}
 body {
   background-color: var(--sr-bg) !important;
   color: var(--sr-text) !important;
   font-family: 'Inter', 'Segoe UI', Roboto, system-ui, sans-serif;
   transition: background-color 0.2s ease, color 0.2s ease;
+  scrollbar-gutter: stable;
 }
 .sr-header {
   background-color: var(--sr-surface) !important;
@@ -439,6 +443,19 @@ body.theme-daylight_slate .sr-badge-error {
   background-color: var(--sr-primary-soft) !important;
   border-color: var(--sr-primary) !important;
   box-shadow: 0 0 0 1px var(--sr-primary);
+}
+.sr-config-master {
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sr-config-inspector {
+  transition:
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sr-inspector-scroll {
+  scrollbar-gutter: stable;
 }
 .sr-splitter .q-splitter__separator {
   background-color: var(--sr-border) !important;
