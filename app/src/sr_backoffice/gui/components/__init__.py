@@ -12,12 +12,24 @@ from sr_backoffice.gui.components.console import (
 )
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.header import construir_cabecera
+from sr_backoffice.gui.components.ui_kit import (
+    actualizar_status_badge,
+    empty_state,
+    page_header,
+    section_card,
+    status_badge,
+)
 
 __all__ = [
     "abrir_dialogo_mover_modulo",
     "abrir_dialogo_renombrar_modulo",
     "abrir_path_so",
+    "actualizar_status_badge",
     "construir_cabecera",
     "construir_panel_consola",
     "crear_ejecutor_tareas",
+    "empty_state",
+    "page_header",
+    "section_card",
+    "status_badge",
 ]

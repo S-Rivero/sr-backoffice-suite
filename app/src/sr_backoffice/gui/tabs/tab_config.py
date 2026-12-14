@@ -1,11 +1,19 @@
 """
-SR BackOffice Suite — Pestaña Final: Configuración, Entorno Externo y Gestión de Módulos.
+SR BackOffice Suite — Pestaña Final: Configuración, Rutas y Personalización.
+
+Patrón Master–Detail compacto con transición suave y scroll interno exclusivo:
+- Panel derecho CERRADO por defecto al ingresar.
+- 4 secciones en orden fijo:
+  1. 🎨 Preferencias de Interfaz
+  2. 🧭 Menú Lateral y Categorías
+  3. 🧩 Módulos y Carpetas
+  4. 📁 Rutas y Entorno Local
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from sr_backoffice.core.paths import (
     DIR_CONFIG,
@@ -19,19 +27,62 @@ from sr_backoffice.core.paths import (
 )
 from sr_backoffice.core.sync_carpetas import mover_orden_gui
 from sr_backoffice.gui.components.config_dialogs import (
+    abrir_dialogo_editar_entorno_local,
     abrir_dialogo_mover_modulo,
     abrir_dialogo_renombrar_modulo,
 )
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
+from sr_backoffice.gui.theme import (
+    DEFAULT_SIDEBAR_ASIGNACION,
+    DEFAULT_SIDEBAR_CATEGORIAS_ORDEN,
+    DEFAULT_SIDEBAR_MODE,
+    DEFAULT_THEME_KEY,
+    THEME_ORDER,
+    THEMES,
+    aplicar_tema,
+    cargar_config_sidebar,
+    guardar_config_sidebar,
+    guardar_preferencia_local,
+    obtener_tema,
+    restaurar_categorias_sidebar,
+)
 from sr_backoffice.services import ejecutar_servicio
 
-_COLOR_ORIGEN: Dict[str, str] = {
-    "os.environ": "purple",
-    ".env": "teal",
-    "entorno.local.json": "amber",
-    "entorno.json": "blue",
-    "default": "grey",
+_TONO_ORIGEN: Dict[str, str] = {
+    "os.environ": "primary",
+    ".env": "info",
+    "entorno.local.json": "warn",
+    "entorno.json": "info",
+    "default": "muted",
 }
+
+_SECCIONES_CONFIG: List[Tuple[str, str, str, str]] = [
+    (
+        "preferencias",
+        "🎨",
+        "Preferencias de Interfaz",
+        "Modo del menú lateral, IDs numéricos y paleta visual",
+    ),
+    (
+        "sidebar",
+        "🧭",
+        "Menú Lateral y Categorías",
+        "Crear, renombrar, reordenar y asignar módulos a categorías",
+    ),
+    (
+        "modulos",
+        "🧩",
+        "Módulos y Carpetas",
+        "Orden GUI (#1..#7), posición física (id) y renombrado seguro",
+    ),
+    (
+        "rutas",
+        "📁",
+        "Rutas y Entorno Local",
+        "Overrides locales en entorno.local.json y sincronización de carpetas",
+    ),
+]
 
 
 def esta_ocupado_runner(
@@ -64,22 +115,82 @@ def construir_tab_config(
     ejecutar_tarea: Callable[..., Any],
     log_console_ref: Dict[str, Any],
 ) -> None:
-    """Construye el panel de Configuración, Entorno Activo y Gestión de Módulos."""
+    """Construye el panel Master–Detail compacto de Configuración, Rutas y Personalización."""
     from nicegui import ui
+
+    seccion_activa: Dict[str, Optional[str]] = {"key": None}
+    ultima_seccion_render: Dict[str, Optional[str]] = {"key": None}
+    layout_refs: Dict[str, Any] = {"lista": None, "inspector": None}
 
     def verificar_disponible() -> Tuple[bool, str]:
         return esta_ocupado_runner(state, log_console_ref)
 
-    def _on_cambio_aplicado(requiere_f5: bool) -> None:
+    def _refrescar_sidebar_en_vivo() -> None:
+        cb_refresh = log_console_ref.get("refresh_sidebar")
+        if callable(cb_refresh):
+            cb_refresh()
+
+    def _refrescar_vistas() -> None:
+        panel_lista_secciones.refresh()
+        if seccion_activa["key"] is not None:
+            panel_inspector_contenido.refresh()
+
+    def _aplicar_clases_panel(abierto: bool) -> None:
+        col_lista = layout_refs.get("lista")
+        col_inspector = layout_refs.get("inspector")
+        if col_lista is not None:
+            if abierto:
+                col_lista.classes(remove="w-full", add="w-[36%] min-w-[300px]")
+            else:
+                col_lista.classes(remove="w-[36%] min-w-[300px]", add="w-full")
+        if col_inspector is not None:
+            if abierto:
+                col_inspector.classes(
+                    remove="w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0",
+                    add="w-[64%] opacity-100 translate-x-0 ml-4",
+                )
+            else:
+                col_inspector.classes(
+                    remove="w-[64%] opacity-100 translate-x-0 ml-4",
+                    add="w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0",
+                )
+
+    def _obtener_categorias_estado() -> Tuple[List[str], Dict[str, str]]:
+        cats = state.get("sidebar_categorias")
+        if not isinstance(cats, dict):
+            cfg = cargar_config_sidebar()
+            cats = {
+                "orden": list(cfg["orden"]),
+                "asignacion": dict(cfg["asignacion"]),
+            }
+            state["sidebar_categorias"] = cats
+        orden = list(cats.get("orden") or DEFAULT_SIDEBAR_CATEGORIAS_ORDEN)
+        asignacion = dict(cats.get("asignacion") or DEFAULT_SIDEBAR_ASIGNACION)
+        return orden, asignacion
+
+    def _guardar_y_aplicar_categorias(
+        nuevo_orden: List[str],
+        nueva_asig: Dict[str, str],
+    ) -> None:
+        state["sidebar_categorias"] = {
+            "orden": list(nuevo_orden),
+            "asignacion": dict(nueva_asig),
+        }
+        guardar_config_sidebar(orden=nuevo_orden, asignacion=nueva_asig)
+        _refrescar_sidebar_en_vivo()
+        _refrescar_vistas()
+
+    def _on_cambio_aplicado(requiere_sidebar_refresh: bool) -> None:
         recargar_paths()
-        panel_rutas_core.refresh()
-        if requiere_f5:
-            ui.notify(
-                "Cambio aplicado. Recargá la ventana (F5) para reflejar el nuevo orden de pestañas.",
-                type="info",
-                icon="refresh",
-                duration=6000,
-            )
+        if requiere_sidebar_refresh:
+            _refrescar_sidebar_en_vivo()
+        _refrescar_vistas()
+        ui.notify(
+            "Cambio aplicado y sincronizado en vivo.",
+            type="positive",
+            icon="check_circle",
+            duration=4000,
+        )
 
     def run_sync_carpetas() -> bool:
         creadas = ejecutar_servicio("core.sync_asegurar")
@@ -89,7 +200,8 @@ def construir_tab_config(
             f"[OK] Estructura asegurada ({len(creadas)} nuevas) "
             f"| Renombres sincronizados: {len(renombres)}"
         )
-        panel_rutas_core.refresh()
+        _refrescar_sidebar_en_vivo()
+        _refrescar_vistas()
         return True
 
     def disparar_sync_carpetas() -> Any:
@@ -105,7 +217,8 @@ def construir_tab_config(
 
     def recargar_vista_rutas() -> None:
         recargar_paths()
-        panel_rutas_core.refresh()
+        _refrescar_sidebar_en_vivo()
+        _refrescar_vistas()
         ui.notify(
             "Configuración de rutas y entorno recargada.",
             type="info",
@@ -122,189 +235,684 @@ def construir_tab_config(
                 type="warning",
                 icon="lock",
             )
-            panel_rutas_core.refresh()
+            _refrescar_vistas()
             return
         try:
             mover_orden_gui(slug, nuevo_orden)
             recargar_paths()
-            panel_rutas_core.refresh()
+            _refrescar_sidebar_en_vivo()
+            _refrescar_vistas()
             ui.notify(
-                f"Orden de pestaña actualizado ({slug} → GUI #{nuevo_orden}). "
-                "Recargá la UI (F5) para reflejarlo en las pestañas superiores.",
+                f"Orden de navegación actualizado en vivo ({slug} → GUI #{nuevo_orden}).",
                 type="positive",
                 icon="tab",
-                duration=5000,
+                duration=3500,
             )
         except Exception as exc:
             ui.notify(f"No se pudo cambiar orden GUI: {exc}", type="negative")
-            panel_rutas_core.refresh()
+            _refrescar_vistas()
 
-    # Cabecera del panel
-    with ui.row().classes(
-        "w-full items-center justify-between bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md flex-wrap gap-2"
-    ):
-        with ui.column().classes("gap-0"):
-            ui.label("⚙️ Rutas Dinámicas, Entorno y Gestión de Módulos").classes(
-                "font-bold text-sm text-violet-300"
+    def _toggle_seccion(key: str) -> None:
+        if seccion_activa["key"] == key:
+            _cerrar_inspector()
+            return
+        seccion_activa["key"] = key
+        ultima_seccion_render["key"] = key
+        _aplicar_clases_panel(True)
+        panel_lista_secciones.refresh()
+        panel_inspector_contenido.refresh()
+
+    def _cerrar_inspector() -> None:
+        seccion_activa["key"] = None
+        _aplicar_clases_panel(False)
+        panel_lista_secciones.refresh()
+
+    def _abrir_dialogo_renombrar_categoria(nombre_actual: str) -> None:
+        with ui.dialog() as dlg, ui.card().classes("w-full max-w-md sr-dialog-card p-5 gap-3"):
+            ui.label(f"Renombrar categoría — {nombre_actual}").classes(
+                "text-sm font-bold sr-heading"
+            )
+            inp = ui.input(
+                label="Nuevo nombre de categoría",
+                value=nombre_actual,
+            ).props("outlined dense autofocus").classes("w-full")
+
+            def _confirmar() -> None:
+                nuevo = str(inp.value or "").strip()
+                if not nuevo:
+                    ui.notify("El nombre de la categoría no puede estar vacío.", type="warning")
+                    return
+                if nuevo == nombre_actual:
+                    dlg.close()
+                    return
+                orden, asignacion = _obtener_categorias_estado()
+                existentes = {c.casefold() for c in orden if c != nombre_actual}
+                if nuevo.casefold() in existentes:
+                    ui.notify(f"Ya existe una categoría llamada '{nuevo}'.", type="warning")
+                    return
+                nuevo_orden = [nuevo if c == nombre_actual else c for c in orden]
+                nueva_asig = {
+                    s: (nuevo if c == nombre_actual else c)
+                    for s, c in asignacion.items()
+                }
+                dlg.close()
+                _guardar_y_aplicar_categorias(nuevo_orden, nueva_asig)
+                ui.notify(
+                    f"Categoría renombrada: '{nombre_actual}' → '{nuevo}'.",
+                    type="positive",
+                    icon="check_circle",
+                )
+
+            with ui.row().classes("w-full justify-end gap-2 mt-1"):
+                ui.button("Cancelar", on_click=dlg.close).props("flat dense no-caps").classes(
+                    "text-xs sr-muted"
+                )
+                ui.button("Guardar", icon="save", on_click=_confirmar).props(
+                    "color=primary dense no-caps"
+                ).classes("text-xs px-3 font-bold")
+
+        dlg.open()
+
+    def _render_editor_preferencias() -> None:
+        modo_actual = str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE))
+        show_ids_actual = bool(state.get("sidebar_show_ids", False))
+        tema_actual = str(state.get("tema_activo", DEFAULT_THEME_KEY))
+
+        # 1. Modo de organización del menú lateral
+        with ui.column().classes("w-full sr-card-alt p-3.5 gap-2"):
+            ui.label("Modo de organización del menú lateral").classes(
+                "text-xs font-bold sr-heading"
             )
             ui.label(
-                "Precedencia: os.environ > .env > entorno.local.json > entorno.json"
-            ).classes("text-xs text-slate-400")
-        with ui.row().classes("gap-2"):
-            ui.button("Recargar Rutas", icon="refresh", on_click=recargar_vista_rutas).props(
-                "outline dark color=teal dense"
-            ).classes("text-xs px-2")
-            ui.button(
-                "Asegurar estructura y accesos directos",
-                icon="sync",
-                on_click=disparar_sync_carpetas,
-            ).props("dark color=primary dense").classes("text-xs px-3 font-bold")
+                "Elegí si los módulos se agrupan por categorías o se listan según su orden personalizado (GUI #1..#7)."
+            ).classes("text-[11px] sr-muted")
 
-    @ui.refreshable
-    def panel_rutas_core() -> None:
-        ent_origen = cargar_entorno_con_origen()
+            def _on_mode_change(e: Any) -> None:
+                nuevo_modo = str(e.value or DEFAULT_SIDEBAR_MODE)
+                if nuevo_modo == state.get("sidebar_mode"):
+                    return
+                state["sidebar_mode"] = nuevo_modo
+                guardar_config_sidebar(mode=nuevo_modo)
+                _refrescar_sidebar_en_vivo()
+                _refrescar_vistas()
+
+            with ui.row().classes("sr-toggle-wrap"):
+                ui.toggle(
+                    {
+                        "categorias": "Por categorías",
+                        "personalizado": "Orden personalizado",
+                    },
+                    value=modo_actual,
+                    on_change=_on_mode_change,
+                ).props("dense no-caps unelevated toggle-color=primary").classes("text-xs")
+
+        # 2. Switch IDs numéricos
+        with ui.row().classes(
+            "w-full items-center justify-between sr-card-alt p-3.5 gap-3 flex-wrap"
+        ):
+            with ui.column().classes("gap-0.5 flex-1 min-w-[200px]"):
+                ui.label("IDs numéricos en barra lateral (01..07)").classes(
+                    "text-xs font-bold sr-heading"
+                )
+                ui.label(
+                    "Muestra u oculta el número de carpeta junto a cada módulo en el menú izquierdo."
+                ).classes("text-[11px] sr-muted")
+
+            def _on_toggle_ids(e: Any) -> None:
+                mostrar = bool(e.value)
+                state["sidebar_show_ids"] = mostrar
+                guardar_config_sidebar(show_ids=mostrar)
+                cb_ids = log_console_ref.get("set_sidebar_show_ids")
+                if callable(cb_ids):
+                    cb_ids(mostrar)
+                else:
+                    _refrescar_sidebar_en_vivo()
+                _refrescar_vistas()
+
+            ui.switch(
+                value=show_ids_actual,
+                on_change=_on_toggle_ids,
+            ).props("dense color=primary")
+
+        # 3. Selector rápido de Tema visual (sincronizado con cabecera)
+        with ui.column().classes("w-full sr-card-alt p-3.5 gap-2.5"):
+            ui.label("Tema visual (sincronizado con cabecera)").classes(
+                "text-xs font-bold sr-heading"
+            )
+            ui.label(
+                "Persistido localmente en app/config/entorno.local.json bajo GUI_THEME."
+            ).classes("text-[11px] sr-muted")
+
+            def _aplicar_tema_desde_config(t_key: str) -> None:
+                cb_tema = log_console_ref.get("set_tema")
+                if callable(cb_tema):
+                    cb_tema(t_key)
+                else:
+                    state["tema_activo"] = t_key
+                    aplicar_tema(t_key)
+                    guardar_preferencia_local("GUI_THEME", t_key)
+                    _refrescar_vistas()
+
+            with ui.element("div").classes("w-full grid grid-cols-1 sm:grid-cols-2 gap-2"):
+                for t_key in THEME_ORDER:
+                    spec = THEMES[t_key]
+                    es_activo = t_key == tema_actual
+                    extra_cls = " sr-config-row-active" if es_activo else ""
+                    with ui.row().classes(
+                        f"sr-config-row items-center justify-between px-3 py-2 gap-2{extra_cls}"
+                    ) as card_t:
+                        with ui.row().classes("items-center gap-2 min-w-0"):
+                            ui.element("span").style(
+                                f"width:14px;height:14px;border-radius:9999px;"
+                                f"background:{spec['swatch']};"
+                                f"border:2px solid {spec['bg_swatch']};"
+                                f"box-shadow:0 0 0 1px var(--sr-border);"
+                                f"display:inline-block;flex-shrink:0;"
+                            )
+                            with ui.column().classes("gap-0 leading-tight min-w-0"):
+                                ui.label(spec["label"]).classes(
+                                    "text-xs font-semibold sr-heading truncate"
+                                )
+                                ui.label(spec["mode_label"]).classes(
+                                    "text-[10px] sr-muted uppercase"
+                                )
+                        if es_activo:
+                            ui.icon("check_circle", size="16px", color="primary")
+                    card_t.on("click", lambda _, k=t_key: _aplicar_tema_desde_config(k))
+
+    def _render_editor_sidebar() -> None:
+        modo_actual = str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE))
+        orden, asignacion = _obtener_categorias_estado()
+        mods_habilitados = listar_modulos(orden="gui", solo_habilitados=True)
+
+        if modo_actual != "categorias":
+            with ui.row().classes(
+                "w-full items-center justify-between sr-card-alt px-3 py-2 gap-2 flex-wrap"
+            ):
+                ui.label(
+                    "Modo actual: Orden personalizado. Las categorías se aplicarán al volver a 'Por categorías'."
+                ).classes("text-[11px] sr-muted flex-1")
+
+                def _activar_categorias() -> None:
+                    state["sidebar_mode"] = "categorias"
+                    guardar_config_sidebar(mode="categorias")
+                    _refrescar_sidebar_en_vivo()
+                    _refrescar_vistas()
+
+                ui.button(
+                    "Activar Por categorías",
+                    on_click=_activar_categorias,
+                ).props("outline dense no-caps color=primary").classes("text-[11px] px-2")
+
+        # Crear nueva categoría
+        with ui.column().classes("w-full sr-card-alt p-3.5 gap-2"):
+            ui.label("Categorías del menú lateral").classes("text-xs font-bold sr-heading")
+            with ui.row().classes("w-full items-center gap-2"):
+                inp_nueva = ui.input(
+                    placeholder="Nueva categoría (ej. Impuestos, Logística...)"
+                ).props("outlined dense").classes("flex-1 text-xs")
+
+                def _crear_categoria() -> None:
+                    nombre = str(inp_nueva.value or "").strip()
+                    if not nombre:
+                        ui.notify("Ingresá un nombre para la nueva categoría.", type="warning")
+                        return
+                    ord_cur, asig_cur = _obtener_categorias_estado()
+                    if any(c.casefold() == nombre.casefold() for c in ord_cur):
+                        ui.notify(f"La categoría '{nombre}' ya existe.", type="warning")
+                        return
+                    ord_cur.append(nombre)
+                    _guardar_y_aplicar_categorias(ord_cur, asig_cur)
+                    ui.notify(f"Categoría '{nombre}' creada.", type="positive", icon="add_circle")
+
+                ui.button(
+                    "Crear",
+                    icon="add",
+                    on_click=_crear_categoria,
+                ).props("color=primary dense no-caps").classes("text-xs px-3 font-bold")
+
+            # Lista ordenada de categorías con reordenar, renombrar y eliminar
+            for idx, cat in enumerate(orden):
+                cant_mods = sum(
+                    1 for m in mods_habilitados if asignacion.get(m["slug"]) == cat
+                )
+                with ui.row().classes(
+                    "w-full items-center justify-between sr-surface rounded-lg px-3 py-1.5 gap-2"
+                ):
+                    with ui.row().classes("items-center gap-2 min-w-0 flex-1"):
+                        ui.label(cat).classes("text-xs font-semibold sr-heading truncate")
+                        status_badge(
+                            f"{cant_mods} mód.",
+                            tone="muted",
+                            extra_classes="text-[10px] py-0.5 px-2",
+                        )
+
+                    with ui.row().classes("items-center gap-0.5 flex-nowrap"):
+
+                        def _mover_cat(i: int = idx, delta: int = -1) -> None:
+                            ord_cur, asig_cur = _obtener_categorias_estado()
+                            j = i + delta
+                            if 0 <= j < len(ord_cur):
+                                ord_cur[i], ord_cur[j] = ord_cur[j], ord_cur[i]
+                                _guardar_y_aplicar_categorias(ord_cur, asig_cur)
+
+                        def _eliminar_cat(nombre_cat: str = cat) -> None:
+                            ord_cur, asig_cur = _obtener_categorias_estado()
+                            if len(ord_cur) <= 1:
+                                ui.notify(
+                                    "Debe existir al menos una categoría activa.",
+                                    type="warning",
+                                )
+                                return
+                            ord_nuevo = [c for c in ord_cur if c != nombre_cat]
+                            fallback_cat = ord_nuevo[0] if ord_nuevo else "Otros"
+                            asig_nueva = {
+                                s: (fallback_cat if c == nombre_cat else c)
+                                for s, c in asig_cur.items()
+                            }
+                            _guardar_y_aplicar_categorias(ord_nuevo, asig_nueva)
+                            ui.notify(
+                                f"Categoría '{nombre_cat}' eliminada (módulos reasignados a '{fallback_cat}').",
+                                type="info",
+                                icon="delete",
+                            )
+
+                        btn_up = ui.button(
+                            icon="arrow_upward",
+                            on_click=lambda i=idx: _mover_cat(i, -1),
+                        ).props("flat round dense size=sm").classes("sr-text")
+                        btn_up.tooltip("Subir categoría")
+                        if idx == 0:
+                            btn_up.disable()
+
+                        btn_down = ui.button(
+                            icon="arrow_downward",
+                            on_click=lambda i=idx: _mover_cat(i, 1),
+                        ).props("flat round dense size=sm").classes("sr-text")
+                        btn_down.tooltip("Bajar categoría")
+                        if idx == len(orden) - 1:
+                            btn_down.disable()
+
+                        ui.button(
+                            icon="edit",
+                            on_click=lambda c=cat: _abrir_dialogo_renombrar_categoria(c),
+                        ).props("flat round dense size=sm").classes("sr-primary-text").tooltip(
+                            "Renombrar categoría"
+                        )
+
+                        btn_del = ui.button(
+                            icon="delete_outline",
+                            on_click=lambda c=cat: _eliminar_cat(c),
+                        ).props("flat round dense size=sm").classes("text-red-400")
+                        btn_del.tooltip("Eliminar categoría")
+                        if len(orden) <= 1:
+                            btn_del.disable()
+
+        # Asignación de cada módulo a su categoría
+        with ui.column().classes("w-full sr-card-alt p-3.5 gap-2"):
+            ui.label("Asignación de módulos").classes("text-xs font-bold sr-heading")
+            ui.label(
+                "Cada cambio actualiza la barra lateral izquierda en vivo."
+            ).classes("text-[11px] sr-muted")
+
+            for mod in mods_habilitados:
+                slug = mod["slug"]
+                cat_actual = asignacion.get(slug, "Otros")
+                opciones_cat = list(orden)
+                if cat_actual not in opciones_cat:
+                    opciones_cat.append(cat_actual)
+
+                with ui.row().classes(
+                    "w-full items-center justify-between sr-surface rounded-lg px-3 py-1.5 gap-2 flex-wrap"
+                ):
+                    with ui.column().classes("gap-0 min-w-[160px] flex-1"):
+                        ui.label(mod["tab_gui"]).classes("text-xs font-semibold sr-heading")
+                        ui.label(f"{mod['id']} · {slug}").classes(
+                            "text-[10px] font-mono sr-muted"
+                        )
+
+                    def _on_asignar(e: Any, s: str = slug) -> None:
+                        nueva_cat = str(e.value or "").strip()
+                        if not nueva_cat:
+                            return
+                        ord_cur, asig_cur = _obtener_categorias_estado()
+                        if asig_cur.get(s) == nueva_cat:
+                            return
+                        asig_cur[s] = nueva_cat
+                        _guardar_y_aplicar_categorias(ord_cur, asig_cur)
+
+                    ui.select(
+                        options=opciones_cat,
+                        value=cat_actual,
+                        on_change=_on_asignar,
+                    ).props("outlined dense options-dense").classes("w-48 text-xs")
+
+        # Restaurar defaults
+        with ui.row().classes("w-full justify-end pt-1"):
+
+            def _restaurar_defaults() -> None:
+                restaurar_categorias_sidebar()
+                cfg_fresh = cargar_config_sidebar()
+                state["sidebar_categorias"] = {
+                    "orden": list(cfg_fresh["orden"]),
+                    "asignacion": dict(cfg_fresh["asignacion"]),
+                }
+                _refrescar_sidebar_en_vivo()
+                _refrescar_vistas()
+                ui.notify(
+                    "Categorías de la barra lateral restauradas a valores por defecto.",
+                    type="info",
+                    icon="restore",
+                )
+
+            ui.button(
+                "Restaurar categorías por defecto",
+                icon="restore",
+                on_click=_restaurar_defaults,
+            ).props("outline dense no-caps").classes("text-xs px-3 sr-border sr-muted")
+
+    def _render_editor_modulos(mods: List[Dict[str, Any]]) -> None:
+        total_mods = len(mods)
+        opciones_gui = {i: f"GUI #{i}" for i in range(1, total_mods + 1)}
+
+        ui.label(
+            "Ajustá el orden visual (GUI #1..#7), desplazá la posición física (id) o renombrá carpetas con vista previa segura."
+        ).classes("text-[11px] sr-muted")
+
+        for m in mods:
+            existe = m["ruta"].exists()
+            deps = get_dependencias_modulo(m["slug"])
+            orden_gui_actual = int(m["orden_gui"])
+
+            with ui.row().classes(
+                "w-full items-center justify-between sr-card-alt px-3 py-2.5 gap-2 flex-wrap"
+            ):
+                with ui.column().classes("gap-0.5 flex-1 min-w-[200px] overflow-hidden"):
+                    with ui.row().classes("items-center gap-2 flex-wrap"):
+                        status_badge(
+                            m["id"],
+                            tone="primary",
+                            extra_classes="text-[10px] py-0.5 px-2 font-mono",
+                        )
+                        ui.label(m["titulo_gui"]).classes("text-xs font-bold sr-heading")
+                        ui.label(f"({m['slug']})").classes("text-[11px] font-mono sr-muted")
+                        status_badge(
+                            "OK" if existe else "PENDIENTE",
+                            tone="ok" if existe else "warn",
+                            extra_classes="text-[10px] py-0.5 px-2",
+                        )
+                    ui.label(m["carpeta"]).classes(
+                        "text-[11px] font-mono sr-primary-text truncate"
+                    )
+                    if deps:
+                        deps_txt = ", ".join(
+                            f"{d['modulo']}/{d['subcarpeta']}" for d in deps
+                        )
+                        ui.label(f"↳ lee: {deps_txt}").classes(
+                            "text-[10px] sr-muted font-mono"
+                        )
+
+                with ui.row().classes("items-center gap-1.5 flex-wrap"):
+                    sel_gui = ui.select(
+                        options=opciones_gui,
+                        value=orden_gui_actual,
+                    ).props("outlined dense options-dense").classes("w-24 text-[11px]")
+                    sel_gui.tooltip("Cambiar orden de navegación (actualiza sidebar en vivo)")
+                    sel_gui.on_value_change(
+                        lambda e, s=m["slug"], act=orden_gui_actual: cambiar_orden_gui_modulo(
+                            s, int(e.value), act
+                        )
+                    )
+
+                    ui.button(
+                        "Mover",
+                        icon="swap_vert",
+                        on_click=lambda mod=m: abrir_dialogo_mover_modulo(
+                            modulo=mod,
+                            total_modulos=total_mods,
+                            verificar_disponible=verificar_disponible,
+                            ejecutar_tarea=ejecutar_tarea,
+                            on_cambio_aplicado=_on_cambio_aplicado,
+                        ),
+                    ).props("outline dense no-caps").classes(
+                        "text-[11px] px-2 sr-border sr-text"
+                    ).tooltip("Cambiar posición física (id) con vista previa")
+
+                    ui.button(
+                        "Renombrar",
+                        icon="drive_file_rename_outline",
+                        on_click=lambda mod=m: abrir_dialogo_renombrar_modulo(
+                            modulo=mod,
+                            verificar_disponible=verificar_disponible,
+                            ejecutar_tarea=ejecutar_tarea,
+                            on_cambio_aplicado=_on_cambio_aplicado,
+                        ),
+                    ).props("outline color=secondary dense no-caps").classes(
+                        "text-[11px] px-2"
+                    ).tooltip("Renombrar carpeta visible (sin alterar slug)")
+
+                    ui.button(
+                        icon="folder_open",
+                        on_click=lambda p=m["ruta"]: abrir_path_so(p, True, ui.notify),
+                    ).props("flat dense").classes("sr-primary-text").tooltip(
+                        f"Abrir {m['carpeta']}"
+                    )
+
+    def _render_editor_rutas(ent_origen: Dict[str, Tuple[str, str]]) -> None:
         datos_root = get_datos_root()
         prov_arch = _resolver_externa_segura("PROV_ARCHIVE_DIR")
         golden_dir = _resolver_externa_segura("GOLDEN_MASTER_DIR")
         mod_json = DIR_CONFIG / "modulos.json"
         ent_json = DIR_CONFIG / "entorno.json"
 
-        _, origen_datos = ent_origen.get("SR_DATA_DIR", ("", "default"))
-        _, origen_prov = ent_origen.get("PROV_ARCHIVE_DIR", ("", "default"))
-        _, origen_golden = ent_origen.get("GOLDEN_MASTER_DIR", ("", "default"))
+        val_datos, origen_datos = ent_origen.get("SR_DATA_DIR", ("", "default"))
+        val_prov, origen_prov = ent_origen.get("PROV_ARCHIVE_DIR", ("", "default"))
+        val_golden, origen_golden = ent_origen.get("GOLDEN_MASTER_DIR", ("", "default"))
         demo_val, origen_demo = ent_origen.get("SR_DEMO_MODE", ("0", "default"))
 
-        # 1. Tarjeta de Entorno Activo con origen
-        with ui.card().classes(
-            "w-full bg-slate-900/80 border border-slate-800 p-4 rounded-2xl gap-2 shadow-md"
-        ):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("🧭 Entorno Activo").classes("text-xs font-bold text-teal-300")
-                ui.badge(
+        with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
+            with ui.row().classes("items-center gap-1.5 flex-wrap"):
+                status_badge(
                     f"SR_DEMO_MODE={demo_val} ({origen_demo})",
-                    color=_COLOR_ORIGEN.get(origen_demo, "grey"),
-                ).classes("text-[10px] font-mono")
+                    tone=_TONO_ORIGEN.get(origen_demo, "muted"),
+                )
+                ui.button(
+                    "Editar",
+                    icon="edit",
+                    on_click=lambda v=demo_val, o=origen_demo: abrir_dialogo_editar_entorno_local(
+                        clave="SR_DEMO_MODE",
+                        etiqueta="Modo DEMO (SR_DEMO_MODE)",
+                        valor_actual=v,
+                        origen_actual=o,
+                        verificar_disponible=verificar_disponible,
+                        on_guardado=_refrescar_vistas,
+                    ),
+                ).props("outline dense no-caps").classes(
+                    "text-[11px] px-2 sr-border sr-text"
+                ).tooltip("Editar SR_DEMO_MODE en entorno.local.json")
 
-            filas_entorno = (
-                ("Raíz Suite", DIR_SUITE, True, "default"),
-                ("Raíz Datos (datos/)", datos_root, True, origen_datos),
-                ("Archivo Proveedores (PROV_ARCHIVE_DIR)", prov_arch, True, origen_prov),
-                ("Golden Master (GOLDEN_MASTER_DIR)", golden_dir, True, origen_golden),
-                ("Config Módulos (modulos.json)", mod_json, False, "default"),
-                ("Config Entorno (entorno.json)", ent_json, False, "entorno.json"),
-            )
-            for etiqueta, ruta_item, es_dir_item, origen in filas_entorno:
-                with ui.row().classes(
-                    "w-full items-center justify-between bg-slate-950/70 px-3 py-2 rounded-xl border border-slate-800 gap-2"
-                ):
-                    with ui.column().classes("gap-0 flex-1 overflow-hidden"):
-                        with ui.row().classes("items-center gap-2"):
-                            ui.label(etiqueta).classes("text-[11px] font-semibold text-slate-300")
-                            ui.badge(
-                                origen,
-                                color=_COLOR_ORIGEN.get(origen, "grey"),
-                            ).classes("text-[9px] font-mono")
-                        ui.label(str(ruta_item) if ruta_item else "(no configurado)").classes(
-                            "text-[11px] font-mono text-emerald-300 truncate"
+            ui.button(
+                "Asegurar estructura y accesos directos",
+                icon="sync",
+                on_click=disparar_sync_carpetas,
+            ).props("color=primary dense no-caps").classes("text-xs px-3 font-bold")
+
+        filas_entorno = (
+            ("Raíz Suite", DIR_SUITE, True, "default", None, ""),
+            ("Raíz Datos (datos/)", datos_root, True, origen_datos, "SR_DATA_DIR", val_datos or str(datos_root)),
+            ("Archivo Proveedores (PROV_ARCHIVE_DIR)", prov_arch, True, origen_prov, "PROV_ARCHIVE_DIR", val_prov or (str(prov_arch) if prov_arch else "")),
+            ("Golden Master (GOLDEN_MASTER_DIR)", golden_dir, True, origen_golden, "GOLDEN_MASTER_DIR", val_golden or (str(golden_dir) if golden_dir else "")),
+            ("Config Módulos (modulos.json)", mod_json, False, "default", None, ""),
+            ("Config Entorno (entorno.json)", ent_json, False, "entorno.json", None, ""),
+        )
+        for etiqueta, ruta_item, es_dir_item, origen, clave_env, val_raw in filas_entorno:
+            with ui.row().classes(
+                "w-full items-center justify-between sr-card-alt px-3 py-2 gap-2"
+            ):
+                with ui.column().classes("gap-0.5 flex-1 min-w-0 overflow-hidden"):
+                    with ui.row().classes("items-center gap-2 flex-wrap"):
+                        ui.label(etiqueta).classes("text-xs font-semibold sr-heading")
+                        status_badge(
+                            origen,
+                            tone=_TONO_ORIGEN.get(origen, "muted"),
+                            extra_classes="text-[10px] py-0.5 px-2 font-mono",
                         )
+                    ui.label(str(ruta_item) if ruta_item else "(no configurado)").classes(
+                        "text-[11px] font-mono sr-primary-text truncate"
+                    )
+                with ui.row().classes("items-center gap-1 flex-nowrap"):
+                    if clave_env is not None:
+                        ui.button(
+                            "Editar",
+                            icon="edit",
+                            on_click=lambda k=clave_env, et=etiqueta, v=val_raw, o=origen: abrir_dialogo_editar_entorno_local(
+                                clave=k,
+                                etiqueta=et,
+                                valor_actual=v,
+                                origen_actual=o,
+                                verificar_disponible=verificar_disponible,
+                                on_guardado=_refrescar_vistas,
+                            ),
+                        ).props("outline dense no-caps").classes(
+                            "text-[11px] px-2 sr-border sr-text"
+                        ).tooltip(f"Editar {clave_env} en entorno.local.json")
                     if ruta_item is not None:
                         ui.button(
                             icon="folder_open" if es_dir_item else "description",
                             on_click=lambda p=ruta_item, d=es_dir_item: abrir_path_so(
                                 p, d, ui.notify
                             ),
-                        ).props("flat dark color=teal dense").tooltip(f"Abrir {etiqueta}")
+                        ).props("flat dense").classes("sr-primary-text").tooltip(
+                            f"Abrir {etiqueta}"
+                        )
 
-        # 2. Panel vivo de Módulos Registrados
+    page_header(
+        emoji="⚙️",
+        titulo="Configuración, Rutas y Personalización",
+        subtitulo="Precedencia de entorno: os.environ > .env > entorno.local.json > entorno.json",
+        periodo_badge=("Sin período", "muted"),
+        folder_buttons=[
+            ("Recargar Rutas", "refresh", recargar_vista_rutas),
+            ("Abrir config/", "folder_open", lambda: abrir_path_so(DIR_CONFIG, True, ui.notify)),
+        ],
+    )
+
+    @ui.refreshable
+    def panel_lista_secciones() -> None:
+        ent_origen = cargar_entorno_con_origen()
         mods = listar_modulos(orden="id")
         total_mods = len(mods)
-        opciones_gui = {i: f"GUI #{i}" for i in range(1, total_mods + 1)}
+        ok_mods = sum(1 for m in mods if m["ruta"].exists())
 
-        with ui.card().classes(
-            "w-full bg-slate-900/80 border border-slate-800 p-4 rounded-2xl gap-2 shadow-md"
-        ):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label(f"📦 Módulos Registrados ({total_mods})").classes(
-                    "text-xs font-bold text-teal-300"
-                )
-                ui.label("Mover (id) · Orden pestaña (orden_gui) · Renombrar carpeta").classes(
-                    "text-[11px] text-slate-400"
-                )
+        tema_spec = obtener_tema(str(state.get("tema_activo", DEFAULT_THEME_KEY)))
+        modo_sidebar = str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE))
+        show_ids = bool(state.get("sidebar_show_ids", False))
+        orden_cats, _ = _obtener_categorias_estado()
+        _, origen_datos = ent_origen.get("SR_DATA_DIR", ("", "default"))
+        demo_val, _ = ent_origen.get("SR_DEMO_MODE", ("0", "default"))
 
-            for m in mods:
-                existe = m["ruta"].exists()
-                deps = get_dependencias_modulo(m["slug"])
-                orden_gui_actual = int(m["orden_gui"])
+        resumen_por_key: Dict[str, Tuple[str, str]] = {
+            "preferencias": (
+                f"{tema_spec['label']} · {'Categorías' if modo_sidebar == 'categorias' else 'Personalizado'} · IDs {'ON' if show_ids else 'OFF'}",
+                "primary",
+            ),
+            "sidebar": (
+                f"{len(orden_cats)} categorías · {total_mods} módulos",
+                "info",
+            ),
+            "modulos": (
+                f"{ok_mods}/{total_mods} carpetas OK",
+                "ok" if ok_mods == total_mods else "warn",
+            ),
+            "rutas": (
+                f"DEMO={'ON' if demo_val == '1' else 'OFF'} · {origen_datos}",
+                _TONO_ORIGEN.get(origen_datos, "muted"),
+            ),
+        }
+
+        with ui.column().classes("w-full gap-2.5"):
+            for idx_sec, (key, emoji, titulo, desc) in enumerate(_SECCIONES_CONFIG, start=1):
+                es_activa = seccion_activa["key"] == key
+                extra_cls = " sr-config-row-active" if es_activa else ""
+                badge_txt, badge_tone = resumen_por_key[key]
 
                 with ui.row().classes(
-                    "w-full items-center justify-between bg-slate-950/70 px-3 py-2 rounded-xl border border-slate-800 gap-2 flex-wrap"
-                ):
-                    with ui.column().classes("gap-0 flex-1 min-w-[220px] overflow-hidden"):
-                        with ui.row().classes("items-center gap-2 flex-wrap"):
-                            ui.badge(m["id"], color="purple").classes("text-[10px] font-mono")
-                            ui.label(m["titulo_gui"]).classes("text-xs font-bold text-slate-100")
-                            ui.label(f"({m['slug']})").classes(
-                                "text-[11px] font-mono text-slate-400"
-                            )
-                            ui.badge(
-                                "OK" if existe else "PENDIENTE",
-                                color="emerald" if existe else "amber",
-                            ).classes("text-[10px]")
-                        ui.label(m["carpeta"]).classes(
-                            "text-[11px] font-mono text-emerald-300 truncate"
+                    f"sr-config-row items-center justify-between px-3.5 py-3 gap-2.5 flex-nowrap{extra_cls}"
+                ) as fila:
+                    ui.label(emoji).classes("text-lg leading-none shrink-0 self-start mt-0.5")
+                    with ui.column().classes("gap-1 min-w-0 flex-1"):
+                        ui.label(f"{idx_sec}. {titulo}").classes(
+                            "text-sm font-bold sr-heading leading-snug"
                         )
-                        if deps:
-                            deps_txt = ", ".join(
-                                f"{d['modulo']}/{d['subcarpeta']}" for d in deps
+                        ui.label(desc).classes("text-[11px] sr-muted leading-snug")
+                        with ui.row().classes("items-center flex-wrap gap-1.5 pt-0.5"):
+                            status_badge(
+                                badge_txt,
+                                tone=badge_tone,
+                                extra_classes="text-[10px] py-0.5 px-2 max-w-full whitespace-normal",
                             )
-                            ui.label(f"↳ lee: {deps_txt}").classes(
-                                "text-[10px] text-slate-400 font-mono"
-                            )
+                    ui.icon(
+                        "chevron_right" if not es_activa else "keyboard_double_arrow_right",
+                        size="18px",
+                    ).classes("sr-muted shrink-0")
 
-                    with ui.row().classes("items-center gap-1.5 flex-wrap"):
-                        sel_gui = ui.select(
-                            options=opciones_gui,
-                            value=orden_gui_actual,
-                        ).props("dark outlined dense options-dense").classes(
-                            "w-24 text-[11px]"
-                        )
-                        sel_gui.tooltip("Cambiar orden de pestaña (sin mover carpetas)")
-                        sel_gui.on_value_change(
-                            lambda e, s=m["slug"], act=orden_gui_actual: cambiar_orden_gui_modulo(
-                                s, int(e.value), act
-                            )
-                        )
+                fila.on("click", lambda _, k=key: _toggle_seccion(k))
 
-                        ui.button(
-                            "Mover",
-                            icon="swap_vert",
-                            on_click=lambda mod=m: abrir_dialogo_mover_modulo(
-                                modulo=mod,
-                                total_modulos=total_mods,
-                                verificar_disponible=verificar_disponible,
-                                ejecutar_tarea=ejecutar_tarea,
-                                on_cambio_aplicado=_on_cambio_aplicado,
-                            ),
-                        ).props("outline dark color=violet dense").classes(
-                            "text-[11px] px-2"
-                        ).tooltip("Cambiar posición física (id) con vista previa")
+            if seccion_activa["key"] is None:
+                ui.label(
+                    "Seleccioná una sección para abrir su editor lateral con scroll interno (sin tapar la barra de navegación)."
+                ).classes("text-[11px] sr-muted px-1 pt-1")
 
-                        ui.button(
-                            "Renombrar",
-                            icon="drive_file_rename_outline",
-                            on_click=lambda mod=m: abrir_dialogo_renombrar_modulo(
-                                modulo=mod,
-                                verificar_disponible=verificar_disponible,
-                                ejecutar_tarea=ejecutar_tarea,
-                                on_cambio_aplicado=_on_cambio_aplicado,
-                            ),
-                        ).props("outline dark color=teal dense").classes(
-                            "text-[11px] px-2"
-                        ).tooltip("Renombrar carpeta visible (sin alterar slug)")
+    @ui.refreshable
+    def panel_inspector_contenido() -> None:
+        key_render = seccion_activa["key"] or ultima_seccion_render["key"]
+        if not key_render:
+            return
+        meta = next((s for s in _SECCIONES_CONFIG if s[0] == key_render), None)
+        if meta is None:
+            return
+        _, emoji, titulo, desc = meta
 
-                        ui.button(
-                            icon="folder_open",
-                            on_click=lambda p=m["ruta"]: abrir_path_so(p, True, ui.notify),
-                        ).props("flat dark color=amber dense").tooltip(f"Abrir {m['carpeta']}")
+        # Cabecera fija del panel inspector
+        with ui.row().classes(
+            "w-full items-start justify-between gap-2 px-4 pt-4 pb-3 border-b sr-border shrink-0"
+        ):
+            with ui.column().classes("gap-0.5 min-w-0 flex-1"):
+                ui.label(f"{emoji} {titulo}").classes("text-sm font-bold sr-heading")
+                ui.label(desc).classes("text-[11px] sr-muted")
+            ui.button(
+                "Cerrar",
+                icon="close",
+                on_click=_cerrar_inspector,
+            ).props("outline dense no-caps").classes("text-xs px-2.5 sr-border sr-muted shrink-0")
 
-    panel_rutas_core()
+        # Cuerpo scrolleable exclusivo del panel derecho
+        with ui.column().classes(
+            "w-full flex-1 min-h-0 overflow-y-auto sr-inspector-scroll p-4 gap-3"
+        ):
+            if key_render == "preferencias":
+                _render_editor_preferencias()
+            elif key_render == "sidebar":
+                _render_editor_sidebar()
+            elif key_render == "modulos":
+                _render_editor_modulos(listar_modulos(orden="id"))
+            elif key_render == "rutas":
+                _render_editor_rutas(cargar_entorno_con_origen())
+
+    # Contenedor horizontal estable: la lista y el inspector transicionan suavemente sin desmontarse
+    with ui.row().classes("w-full flex-nowrap items-start gap-0"):
+        with ui.column().classes("sr-config-master w-full shrink-0 gap-0") as col_lista:
+            layout_refs["lista"] = col_lista
+            panel_lista_secciones()
+
+        with ui.column().classes(
+            "sr-config-inspector min-w-0 w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0 gap-0"
+        ) as col_inspector:
+            layout_refs["inspector"] = col_inspector
+            with section_card("p-0 gap-0 h-[calc(100vh-235px)] flex flex-col overflow-hidden"):
+                panel_inspector_contenido()
+
+    if isinstance(log_console_ref, dict):
+        log_console_ref.setdefault("on_tema_change", []).append(
+            lambda _k: _refrescar_vistas()
+        )
