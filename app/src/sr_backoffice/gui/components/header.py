@@ -157,6 +157,28 @@ def construir_cabecera(
 
                 check_icons: Dict[str, Any] = {}
 
+                def _aplicar_y_sincronizar_tema(k: str) -> None:
+                    if k not in THEMES:
+                        k = DEFAULT_THEME_KEY
+                    state["tema_activo"] = k
+                    aplicar_tema(k, dark_mode_ctrl)
+                    guardar_preferencia_local("GUI_THEME", k)
+                    for ck_key, ck_icon in check_icons.items():
+                        if ck_key == k:
+                            ck_icon.classes(remove="opacity-0")
+                        else:
+                            ck_icon.classes(add="opacity-0")
+                    if log_console_ref is not None:
+                        for cb in log_console_ref.get("on_tema_change", []):
+                            try:
+                                cb(k)
+                            except Exception:
+                                pass
+
+                if log_console_ref is not None:
+                    log_console_ref["set_tema"] = _aplicar_y_sincronizar_tema
+                    log_console_ref.setdefault("on_tema_change", [])
+
                 with ui.button("🎨 Tema").props("outline dense no-caps").classes(
                     "text-xs px-3 py-1.5 sr-border sr-text"
                 ) as btn_tema:
@@ -169,14 +191,7 @@ def construir_cabecera(
                             spec = THEMES[t_key]
 
                             def _seleccionar_tema(k: str = t_key) -> None:
-                                state["tema_activo"] = k
-                                aplicar_tema(k, dark_mode_ctrl)
-                                guardar_preferencia_local("GUI_THEME", k)
-                                for ck_key, ck_icon in check_icons.items():
-                                    if ck_key == k:
-                                        ck_icon.classes(remove="opacity-0")
-                                    else:
-                                        ck_icon.classes(add="opacity-0")
+                                _aplicar_y_sincronizar_tema(k)
 
                             with ui.menu_item(on_click=_seleccionar_tema).classes(
                                 "rounded-lg px-2 py-1.5"

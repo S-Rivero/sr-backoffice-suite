@@ -39,6 +39,9 @@ from sr_backoffice.gui.state import (  # noqa: E402
 )
 from sr_backoffice.gui.tabs import TAB_BUILDERS, construir_tab_config  # noqa: E402
 from sr_backoffice.gui.theme import (  # noqa: E402
+    DEFAULT_SIDEBAR_ASIGNACION,
+    DEFAULT_SIDEBAR_CATEGORIAS_ORDEN,
+    DEFAULT_SIDEBAR_MODE,
     DEFAULT_THEME_KEY,
     aplicar_tema,
     inyectar_estilos_base,
@@ -75,21 +78,42 @@ _EMOJIS_MODULO: Dict[str, str] = {
 
 def _agrupar_modulos_sidebar(
     modulos_gui: List[Dict[str, Any]],
+    sidebar_mode: str = DEFAULT_SIDEBAR_MODE,
+    sidebar_categorias: Optional[Dict[str, Any]] = None,
 ) -> List[Tuple[str, List[Dict[str, Any]]]]:
-    """Agrupa los módulos habilitados disponibles en `TAB_BUILDERS` por dominio."""
-    disponibles = {
-        m["slug"]: m for m in modulos_gui if m["slug"] in TAB_BUILDERS
-    }
+    """
+    Agrupa los módulos habilitados disponibles en `TAB_BUILDERS` para la sidebar:
+    - En modo `"personalizado"`: una única sección `"Módulos"` ordenada por `orden_gui`.
+    - En modo `"categorias"`: agrupa según `orden` + `asignacion` (con fallback `"Otros"`),
+      respetando `orden_gui` dentro de cada categoría.
+    """
+    disponibles_list = [m for m in modulos_gui if m["slug"] in TAB_BUILDERS]
+    if not disponibles_list:
+        return []
+
+    if sidebar_mode == "personalizado":
+        return [("Módulos", disponibles_list)]
+
+    cfg_cats = sidebar_categorias if isinstance(sidebar_categorias, dict) else {}
+    orden = cfg_cats.get("orden") or list(DEFAULT_SIDEBAR_CATEGORIAS_ORDEN)
+    asignacion = cfg_cats.get("asignacion")
+    if not isinstance(asignacion, dict):
+        asignacion = dict(DEFAULT_SIDEBAR_ASIGNACION)
+
     usados: set[str] = set()
     grupos: List[Tuple[str, List[Dict[str, Any]]]] = []
 
-    for nombre_grupo, slugs_grupo in _GRUPOS_SIDEBAR:
-        items = [disponibles[s] for s in slugs_grupo if s in disponibles]
+    for nombre_grupo in orden:
+        items = [
+            m
+            for m in disponibles_list
+            if asignacion.get(m["slug"]) == nombre_grupo and m["slug"] not in usados
+        ]
         if items:
             grupos.append((nombre_grupo, items))
             usados.update(m["slug"] for m in items)
 
-    restantes = [m for m in modulos_gui if m["slug"] in disponibles and m["slug"] not in usados]
+    restantes = [m for m in disponibles_list if m["slug"] not in usados]
     if restantes:
         grupos.append(("Otros", restantes))
 
@@ -114,30 +138,24 @@ def construir_interfaz() -> None:
         "status_pill": None,
         "mini_status": None,
         "on_periodo_change": [],
+        "on_tema_change": [],
     }
     ejecutar_tarea = crear_ejecutor_tareas(state, log_console_ref)
 
     modulos_gui = listar_modulos(orden="gui", solo_habilitados=True)
-    grupos_sidebar = _agrupar_modulos_sidebar(modulos_gui)
-    modulos_ordenados = [m for _, items in grupos_sidebar for m in items]
+    grupos_iniciales = _agrupar_modulos_sidebar(
+        modulos_gui,
+        sidebar_mode=str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE)),
+        sidebar_categorias=state.get("sidebar_categorias"),
+    )
+    modulos_ordenados = [m for _, items in grupos_iniciales for m in items]
 
     primer_slug = modulos_ordenados[0]["slug"] if modulos_ordenados else "_config"
     state["vista_activa"] = primer_slug
 
-    # Sidebar izquierda agrupada por dominio (D1)
+    # Sidebar izquierda dinámica (@ui.refreshable)
     nav_items: Dict[str, Any] = {}
-    nav_id_badges: List[Any] = []
     panels_ref: Dict[str, Any] = {"widget": None}
-
-    def _actualizar_sidebar_ids(mostrar: bool) -> None:
-        state["sidebar_show_ids"] = bool(mostrar)
-        for badge_id in nav_id_badges:
-            if mostrar:
-                badge_id.classes(remove="hidden")
-            else:
-                badge_id.classes(add="hidden")
-
-    log_console_ref["set_sidebar_show_ids"] = _actualizar_sidebar_ids
 
     def _seleccionar_vista(slug_destino: str) -> None:
         state["vista_activa"] = slug_destino
@@ -160,16 +178,31 @@ def construir_interfaz() -> None:
         dark_mode_ctrl=dark_mode_ctrl,
     )
 
-    with drawer:
+    @ui.refreshable
+    def render_sidebar_nav() -> None:
+        cfg_widget = nav_items.get("_config")
+        nav_items.clear()
+        if cfg_widget is not None:
+            nav_items["_config"] = cfg_widget
+
+        mods_actuales = listar_modulos(orden="gui", solo_habilitados=True)
+        grupos_actuales = _agrupar_modulos_sidebar(
+            mods_actuales,
+            sidebar_mode=str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE)),
+            sidebar_categorias=state.get("sidebar_categorias"),
+        )
+        mostrar_ids = bool(state.get("sidebar_show_ids", False))
+        vista_actual = state.get("vista_activa")
+
         with ui.column().classes("w-full gap-3"):
-            for nombre_grupo, items in grupos_sidebar:
+            for nombre_grupo, items in grupos_actuales:
                 with ui.column().classes("w-full gap-1"):
                     ui.label(nombre_grupo).classes("sr-nav-group-label")
                     for mod_info in items:
                         slug = mod_info["slug"]
                         emoji = _EMOJIS_MODULO.get(slug, "📁")
                         mod_id = str(mod_info.get("id", "")).zfill(2)
-                        activo_cls = " sr-nav-item-active" if slug == primer_slug else ""
+                        activo_cls = " sr-nav-item-active" if slug == vista_actual else ""
 
                         with ui.row().classes(
                             f"sr-nav-item items-center justify-between gap-2{activo_cls}"
@@ -179,13 +212,21 @@ def construir_interfaz() -> None:
                                 ui.label(mod_info["tab_gui"]).classes(
                                     "text-xs truncate"
                                 )
-                            id_badge = ui.label(mod_id).classes("sr-nav-id")
-                            if not state.get("sidebar_show_ids", False):
-                                id_badge.classes(add="hidden")
-                            nav_id_badges.append(id_badge)
+                            if mostrar_ids:
+                                ui.label(mod_id).classes("sr-nav-id")
 
                         item_row.on("click", lambda _, s=slug: _seleccionar_vista(s))
                         nav_items[slug] = item_row
+
+    def _actualizar_sidebar_ids(mostrar: bool) -> None:
+        state["sidebar_show_ids"] = bool(mostrar)
+        render_sidebar_nav.refresh()
+
+    log_console_ref["refresh_sidebar"] = render_sidebar_nav.refresh
+    log_console_ref["set_sidebar_show_ids"] = _actualizar_sidebar_ids
+
+    with drawer:
+        render_sidebar_nav()
 
         # Bloque inferior fijo: Sistema
         with ui.column().classes("w-full gap-1.5 pt-3 border-t sr-border"):

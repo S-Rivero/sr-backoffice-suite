@@ -264,3 +264,125 @@ def test_gui_override_entorno_local_guardar_y_restaurar(tmp_path: Path) -> None:
         guardar_override_entorno_local("CLAVE_PROHIBIDA", "x", config_dir=tmp_path)
 
 
+def test_gui_sidebar_config_defaults_y_saneamiento(tmp_path: Path) -> None:
+    import json
+
+    cfg = gui_theme.cargar_config_sidebar(config_dir=tmp_path)
+    assert cfg["mode"] == "categorias"
+    assert cfg["show_ids"] is False
+    assert cfg["orden"] == ["Finanzas & Fiscal", "E-Commerce", "Operaciones"]
+    assert len(cfg["orden"]) == 3
+    assert cfg["asignacion"]["conciliacion_bancaria"] == "Finanzas & Fiscal"
+    assert cfg["asignacion"]["etiquetas_zpl"] == "Operaciones"
+
+    st = gui_state.crear_estado_inicial(config_dir=tmp_path)
+    assert st["sidebar_mode"] == "categorias"
+    assert st["sidebar_show_ids"] is False
+    assert st["sidebar_categorias"]["orden"] == [
+        "Finanzas & Fiscal",
+        "E-Commerce",
+        "Operaciones",
+    ]
+
+    # Valores corruptos o inválidos hacen fallback seguro a defaults
+    ent_local = tmp_path / "entorno.local.json"
+    ent_local.write_text(
+        json.dumps(
+            {
+                "GUI_SIDEBAR_MODE": "modo_desconocido",
+                "GUI_SIDEBAR_SHOW_IDS": "no",
+                "GUI_SIDEBAR_CATEGORIAS": {"orden": ["", "   "], "asignacion": "invalido"},
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    cfg_saneado = gui_theme.cargar_config_sidebar(config_dir=tmp_path)
+    assert cfg_saneado["mode"] == "categorias"
+    assert cfg_saneado["show_ids"] is False
+    assert cfg_saneado["orden"] == ["Finanzas & Fiscal", "E-Commerce", "Operaciones"]
+    assert isinstance(cfg_saneado["asignacion"], dict)
+    assert len(cfg_saneado["asignacion"]) == 7
+
+
+def test_gui_sidebar_config_guardar_renombrar_y_restaurar(tmp_path: Path) -> None:
+    import json
+
+    ent_local = tmp_path / "entorno.local.json"
+    ent_local.write_text(
+        json.dumps(
+            {"GUI_THEME": "obsidian_indigo", "SR_DATA_DIR": "datos_custom"},
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    orden_custom = ["Contabilidad", "Ventas Online", "Logística"]
+    asig_custom = {
+        "conciliacion_bancaria": "Contabilidad",
+        "subdiarios_iva": "Contabilidad",
+        "facturas_proveedores": "Contabilidad",
+        "analytics_ecommerce": "Ventas Online",
+        "conciliaciones_mp": "Ventas Online",
+        "nivelacion_precios": "Ventas Online",
+        # etiquetas_zpl omitido a propósito para verificar fallback "Otros"
+    }
+
+    assert (
+        gui_theme.guardar_config_sidebar(
+            mode="personalizado",
+            show_ids=True,
+            orden=orden_custom,
+            asignacion=asig_custom,
+            config_dir=tmp_path,
+        )
+        is True
+    )
+
+    raw = json.loads(ent_local.read_text(encoding="utf-8"))
+    assert raw["GUI_THEME"] == "obsidian_indigo"
+    assert raw["SR_DATA_DIR"] == "datos_custom"
+    assert raw["GUI_SIDEBAR_MODE"] == "personalizado"
+    assert raw["GUI_SIDEBAR_SHOW_IDS"] is True
+    assert raw["GUI_SIDEBAR_CATEGORIAS"]["orden"] == orden_custom
+    assert raw["GUI_SIDEBAR_CATEGORIAS"]["asignacion"] == asig_custom
+
+    st = gui_state.crear_estado_inicial(config_dir=tmp_path)
+    assert st["sidebar_mode"] == "personalizado"
+    assert st["sidebar_show_ids"] is True
+    assert st["sidebar_categorias"]["orden"] == orden_custom
+
+    # Validar agrupación en modo personalizado y modo categorías (con fallback Otros)
+    mods_gui = listar_modulos(orden="gui", solo_habilitados=True)
+    grupos_pers = gui_main._agrupar_modulos_sidebar(
+        mods_gui, sidebar_mode="personalizado", sidebar_categorias=st["sidebar_categorias"]
+    )
+    assert len(grupos_pers) == 1
+    assert grupos_pers[0][0] == "Módulos"
+    assert [m["slug"] for m in grupos_pers[0][1]] == [
+        m["slug"] for m in mods_gui if m["slug"] in TAB_BUILDERS
+    ]
+
+    grupos_cats = gui_main._agrupar_modulos_sidebar(
+        mods_gui, sidebar_mode="categorias", sidebar_categorias=st["sidebar_categorias"]
+    )
+    nombres_grupos = [g[0] for g in grupos_cats]
+    assert nombres_grupos == ["Contabilidad", "Ventas Online", "Otros"]
+    assert [m["slug"] for m in grupos_cats[-1][1]] == ["etiquetas_zpl"]
+
+    # Restaurar categorías sin borrar GUI_THEME ni otras claves
+    assert gui_theme.restaurar_categorias_sidebar(config_dir=tmp_path) is True
+    raw_after = json.loads(ent_local.read_text(encoding="utf-8"))
+    assert "GUI_SIDEBAR_CATEGORIAS" not in raw_after
+    assert raw_after["GUI_THEME"] == "obsidian_indigo"
+    assert raw_after["SR_DATA_DIR"] == "datos_custom"
+
+    cfg_restaurado = gui_theme.cargar_config_sidebar(config_dir=tmp_path)
+    assert cfg_restaurado["orden"] == ["Finanzas & Fiscal", "E-Commerce", "Operaciones"]
+    assert cfg_restaurado["mode"] == "personalizado"
+
+    # Segunda restauración cuando ya no existe devuelve False
+    assert gui_theme.restaurar_categorias_sidebar(config_dir=tmp_path) is False
+
+
+

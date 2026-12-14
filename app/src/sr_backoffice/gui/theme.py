@@ -16,6 +16,25 @@ from sr_backoffice.core.paths import DIR_CONFIG
 DEFAULT_THEME_KEY = "carbon_emerald"
 DEFAULT_THEME = DEFAULT_THEME_KEY
 
+DEFAULT_SIDEBAR_MODE = "categorias"
+VALID_SIDEBAR_MODES = ("categorias", "personalizado")
+
+DEFAULT_SIDEBAR_CATEGORIAS_ORDEN: List[str] = [
+    "Finanzas & Fiscal",
+    "E-Commerce",
+    "Operaciones",
+]
+
+DEFAULT_SIDEBAR_ASIGNACION: Dict[str, str] = {
+    "conciliacion_bancaria": "Finanzas & Fiscal",
+    "subdiarios_iva": "Finanzas & Fiscal",
+    "facturas_proveedores": "Finanzas & Fiscal",
+    "analytics_ecommerce": "E-Commerce",
+    "conciliaciones_mp": "E-Commerce",
+    "nivelacion_precios": "E-Commerce",
+    "etiquetas_zpl": "Operaciones",
+}
+
 THEMES: Dict[str, Dict[str, Any]] = {
     "carbon_emerald": {
         "key": "carbon_emerald",
@@ -403,6 +422,33 @@ body.theme-daylight_slate .sr-badge-error {
 .sr-toggle-wrap .q-btn-toggle .q-btn[aria-pressed="true"] {
   color: #ffffff !important;
 }
+.sr-config-row {
+  width: 100%;
+  border-radius: 12px !important;
+  background-color: var(--sr-card) !important;
+  border: 1px solid var(--sr-border) !important;
+  color: var(--sr-text) !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+}
+.sr-config-row:hover {
+  background-color: var(--sr-card-alt) !important;
+  border-color: var(--sr-primary) !important;
+}
+.sr-config-row-active {
+  background-color: var(--sr-primary-soft) !important;
+  border-color: var(--sr-primary) !important;
+  box-shadow: 0 0 0 1px var(--sr-primary);
+}
+.sr-splitter .q-splitter__separator {
+  background-color: var(--sr-border) !important;
+  width: 3px !important;
+  border-radius: 9999px;
+  transition: background-color 0.15s ease;
+}
+.sr-splitter .q-splitter__separator:hover {
+  background-color: var(--sr-primary) !important;
+}
 """
     )
     return "\n".join(bloques)
@@ -464,6 +510,173 @@ def guardar_preferencia_local(
         data[clave] = valor
         ruta.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _normalizar_bool_pref(valor: Any, default: bool = False) -> bool:
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, (int, float)):
+        return bool(valor)
+    if isinstance(valor, str):
+        v = valor.strip().lower()
+        if v in ("1", "true", "yes", "si", "sí", "on"):
+            return True
+        if v in ("0", "false", "no", "off", ""):
+            return False
+    return default
+
+
+def _sanear_orden_categorias(orden_raw: Any) -> List[str]:
+    if not isinstance(orden_raw, list):
+        return list(DEFAULT_SIDEBAR_CATEGORIAS_ORDEN)
+    vistos: set[str] = set()
+    limpio: List[str] = []
+    for item in orden_raw:
+        if not isinstance(item, str):
+            continue
+        nombre = item.strip()
+        if not nombre:
+            continue
+        clave = nombre.casefold()
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        limpio.append(nombre)
+    return limpio or list(DEFAULT_SIDEBAR_CATEGORIAS_ORDEN)
+
+
+def _sanear_asignacion_categorias(asig_raw: Any) -> Dict[str, str]:
+    if not isinstance(asig_raw, dict):
+        return dict(DEFAULT_SIDEBAR_ASIGNACION)
+    limpio: Dict[str, str] = {}
+    for k, v in asig_raw.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            continue
+        slug = k.strip()
+        cat = v.strip()
+        if slug and cat:
+            limpio[slug] = cat
+    return limpio
+
+
+def cargar_config_sidebar(config_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """
+    Carga y sanea la configuración de la sidebar desde `entorno.local.json`:
+    - `mode`: `"categorias"` | `"personalizado"` (default: `"categorias"`)
+    - `show_ids`: bool (default: `False`)
+    - `orden`: lista ordenada de categorías visibles
+    - `asignacion`: mapa `{slug: categoria}`
+    """
+    mode_raw = cargar_preferencia_local(
+        "GUI_SIDEBAR_MODE", DEFAULT_SIDEBAR_MODE, config_dir=config_dir
+    )
+    mode_eff = (
+        mode_raw.strip().lower()
+        if isinstance(mode_raw, str) and mode_raw.strip().lower() in VALID_SIDEBAR_MODES
+        else DEFAULT_SIDEBAR_MODE
+    )
+
+    show_ids = _normalizar_bool_pref(
+        cargar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", False, config_dir=config_dir),
+        default=False,
+    )
+
+    cats_raw = cargar_preferencia_local(
+        "GUI_SIDEBAR_CATEGORIAS", None, config_dir=config_dir
+    )
+    if isinstance(cats_raw, dict):
+        orden_eff = _sanear_orden_categorias(cats_raw.get("orden"))
+        asig_eff = _sanear_asignacion_categorias(cats_raw.get("asignacion"))
+    else:
+        orden_eff = list(DEFAULT_SIDEBAR_CATEGORIAS_ORDEN)
+        asig_eff = dict(DEFAULT_SIDEBAR_ASIGNACION)
+
+    return {
+        "mode": mode_eff,
+        "show_ids": show_ids,
+        "orden": orden_eff,
+        "asignacion": asig_eff,
+    }
+
+
+def guardar_config_sidebar(
+    mode: Optional[str] = None,
+    show_ids: Optional[bool] = None,
+    orden: Optional[List[str]] = None,
+    asignacion: Optional[Dict[str, str]] = None,
+    config_dir: Optional[Path] = None,
+) -> bool:
+    """
+    Persiste la configuración de la sidebar en `app/config/entorno.local.json`
+    preservando el resto de las claves existentes (como `GUI_THEME` o rutas).
+    """
+    ruta = _ruta_entorno_local(config_dir)
+    try:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        data: Dict[str, Any] = {}
+        if ruta.exists():
+            try:
+                raw = json.loads(ruta.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    data = raw
+            except Exception:
+                data = {}
+
+        if mode is not None:
+            m = str(mode).strip().lower()
+            data["GUI_SIDEBAR_MODE"] = (
+                m if m in VALID_SIDEBAR_MODES else DEFAULT_SIDEBAR_MODE
+            )
+
+        if show_ids is not None:
+            data["GUI_SIDEBAR_SHOW_IDS"] = bool(show_ids)
+
+        if orden is not None or asignacion is not None:
+            actual = cargar_config_sidebar(config_dir=config_dir)
+            orden_eff = (
+                _sanear_orden_categorias(orden)
+                if orden is not None
+                else list(actual["orden"])
+            )
+            asig_eff = (
+                _sanear_asignacion_categorias(asignacion)
+                if asignacion is not None
+                else dict(actual["asignacion"])
+            )
+            data["GUI_SIDEBAR_CATEGORIAS"] = {
+                "orden": orden_eff,
+                "asignacion": asig_eff,
+            }
+
+        ruta.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except Exception:
+        return False
+
+
+def restaurar_categorias_sidebar(config_dir: Optional[Path] = None) -> bool:
+    """
+    Elimina `GUI_SIDEBAR_CATEGORIAS` de `entorno.local.json` para restaurar las
+    categorías por defecto sin alterar `GUI_THEME` ni otras preferencias locales.
+    """
+    ruta = _ruta_entorno_local(config_dir)
+    if not ruta.exists():
+        return False
+    try:
+        raw = json.loads(ruta.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or "GUI_SIDEBAR_CATEGORIAS" not in raw:
+            return False
+        raw.pop("GUI_SIDEBAR_CATEGORIAS", None)
+        ruta.write_text(
+            json.dumps(raw, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         return True

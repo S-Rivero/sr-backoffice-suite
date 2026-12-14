@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from sr_backoffice.gui.theme import (
-    cargar_preferencia_local,
+    cargar_config_sidebar,
     obtener_tema_inicial,
 )
 
@@ -64,10 +64,7 @@ def crear_estado_inicial(
     """Genera el diccionario de estado reactivo compartido por la sesión GUI."""
     mes_default, anio_default = calcular_periodo_mes_anterior(ahora)
     tema_inicial = obtener_tema_inicial(config_dir=config_dir)
-    sidebar_ids = _normalizar_bool(
-        cargar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", False, config_dir=config_dir),
-        default=False,
-    )
+    sidebar_cfg = cargar_config_sidebar(config_dir=config_dir)
 
     return {
         "mes": mes_default,
@@ -75,7 +72,12 @@ def crear_estado_inicial(
         "tema_activo": tema_inicial,
         "vista_activa": None,
         "consola_colapsada": True,
-        "sidebar_show_ids": sidebar_ids,
+        "sidebar_mode": sidebar_cfg["mode"],
+        "sidebar_show_ids": sidebar_cfg["show_ids"],
+        "sidebar_categorias": {
+            "orden": list(sidebar_cfg["orden"]),
+            "asignacion": dict(sidebar_cfg["asignacion"]),
+        },
         "ultima_tarea": None,
         "ignorar_facturas": False,
         "ignorar_movs": False,
