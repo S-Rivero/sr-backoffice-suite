@@ -96,20 +96,19 @@ Copiar [`app/config/negocio.example.json`](app/config/negocio.example.json) a `a
 
 ## Instalación, CLI Unificada y Pruebas
 
-### Instalación rápida en Windows (1 clic, sin permisos de administrador)
+### Instalación rápida en Windows (cero fricción, sin permisos de administrador)
 
-Ejecutar `Instalar_Entorno.bat` desde la raíz del repositorio y elegir una de las 2 ubicaciones para el entorno aislado `.venv`:
+Basta con hacer doble clic en **`Iniciar_App.bat`** desde la raíz del repositorio:
 
-- **Opción `[1]` — Disco local `C:\` (`%LOCALAPPDATA%\sr-backoffice-suite\.venv`, recomendada):** ideal cuando el repositorio vive en una unidad de red compartida; evita ejecutar Python a través de la red y previene colisiones entre distintas PCs.
-- **Opción `[2]` — Dentro de la carpeta del proyecto (`.\.venv`):** alternativa autocontenida cuando el repositorio vive en disco local.
+- Si aún no existe un entorno virtual `.venv`, `Iniciar_App.bat` ejecuta automáticamente **`Instalar_Entorno.bat --no-pause`** y luego inicia la interfaz gráfica.
+- También puede ejecutarse `Instalar_Entorno.bat` manualmente en cualquier momento para crear o reparar el entorno aislado sin menús interactivos:
+  - **Destino principal (automático):** `%LOCALAPPDATA%\sr-backoffice-suite\.venv` en disco local `C:\` (evita ejecutar Python a través de una unidad de red y previene colisiones entre PCs).
+  - **Fallback automático:** si no se puede crear/escribir en `%LOCALAPPDATA%`, instala automáticamente en `.\.venv` dentro de la carpeta del proyecto.
+- El instalador busca `uv` en `PATH` o `%LOCALAPPDATA%\sr-backoffice-suite\tools\uv.exe`; si no está disponible, descarga `uv` en modo portable sin permisos de administrador (`UV_NO_MODIFY_PATH=1`) y aprovisiona Python 3.12 + dependencias (`uv venv --python 3.12` + `uv pip install -e ./app`). Como alternativa ante falta de `uv`, incluye fallback estándar a `python -m venv` / `py -3 -m venv` + `pip install -e ./app`.
 
-El instalador detecta automáticamente `uv` (en `PATH` o en `%LOCALAPPDATA%\sr-backoffice-suite\tools\uv.exe`) y, si no está instalado, ofrece descargarlo en modo portable sin permisos de administrador para aprovisionar Python 3.12 y las dependencias automáticamente (`uv venv --python 3.12` + `uv pip install -e ./app`). Como alternativa, incluye fallback estándar a `python -m venv` / `py -3 -m venv` + `pip install -e ./app`.
-
-Al iniciar con `Iniciar_App.bat`, `app/scripts/_init_env.bat` detecta Python en este orden de prioridad:
+Al iniciar, `app/scripts/_init_env.bat` trabaja **100% sobre `.venv` aislado** (sin depender del Python del sistema) en este orden estricto:
 1. `%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe`
 2. `%DIR_SUITE%\.venv\Scripts\python.exe`
-3. Python del sistema (`python` en `PATH` o `py -3`)
-4. `..\000_Python_Portable\python.exe`
 
 ### Instalación manual y comandos desde terminal
 

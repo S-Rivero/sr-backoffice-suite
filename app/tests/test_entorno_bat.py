@@ -1,11 +1,15 @@
-"""
-Tests de verificación del entorno aislado portable (`app/tests/test_entorno_bat.py`).
+r"""
+Tests de verificación del entorno aislado 100% `.venv` (`app/tests/test_entorno_bat.py`).
 
 Valida sin crear entornos `.venv/` reales en el repositorio:
 1. Codificación ASCII puro + CRLF en los 3 scripts batch Windows.
-2. Orden estricto de 4 niveles en `app/scripts/_init_env.bat` y mensaje de error.
-3. Menú de 2 opciones (`LOCALAPPDATA` vs proyecto), camino `uv` y fallback `venv` en `Instalar_Entorno.bat`.
-4. Regla `.venv/` en `.gitignore` y correspondencia entre `app/pyproject.toml` y los imports reales de `app/src/sr_backoffice/`.
+2. Orden estricto de 2 niveles en `app/scripts/_init_env.bat` (sin Python del sistema,
+   sin `000_Python_Portable` y sin `pause`).
+3. Instalación directa en `%LOCALAPPDATA%` con fallback automático a `%DIR_SUITE%\.venv`,
+   soporte `--no-pause` / `SR_NO_PAUSE`, camino `uv` y fallback `venv` en `Instalar_Entorno.bat`.
+4. Auto-instalación transparente en `Iniciar_App.bat` ante fallo de `_init_env.bat`.
+5. Regla `.venv/` en `.gitignore` y correspondencia entre `app/pyproject.toml` y los imports reales
+   de `app/src/sr_backoffice/`.
 """
 
 from __future__ import annotations
@@ -56,57 +60,60 @@ def test_scripts_bat_existen_ascii_puro_y_crlf(bat_path: Path) -> None:
     )
 
 
-def test_init_env_bat_orden_estricto_cuatro_niveles() -> None:
-    """Verifica el orden estricto de 4 niveles y el mensaje de error en `_init_env.bat`."""
+def test_init_env_bat_solo_dos_niveles_sin_sistema_ni_pause() -> None:
+    """Verifica solo 2 niveles `.venv`, ausencia de Python del sistema/portable y sin `pause`."""
     bat = DIR_APP / "scripts" / "_init_env.bat"
     texto = bat.read_text(encoding="ascii")
+    texto_lower = texto.lower()
 
-    # Definiciones de rutas esperadas
+    # Solo 2 rutas de entorno virtual soportadas
     assert r"%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe" in texto
     assert r"%DIR_SUITE%\.venv\Scripts\python.exe" in texto
-    assert r"%DIR_PARENT%\000_Python_Portable\python.exe" in texto
 
-    # Orden estricto de comprobación: 1) LOCALAPPDATA -> 2) proyecto -> 3) sistema (python / py -3) -> 4) portable
+    # Orden estricto: 1) %LOCALAPPDATA%\sr-backoffice-suite\.venv -> 2) %DIR_SUITE%\.venv
     pos_1_local = texto.find('if exist "%VENV_LOCAL_PATH%"')
     pos_2_proj = texto.find('if exist "%VENV_PROJ_PATH%"')
-    pos_3_sys_py = texto.find("python --version")
-    pos_3_sys_launcher = texto.find("py -3 --version")
-    pos_4_portable = texto.find('if exist "%PORTABLE_PATH%"')
-
-    posiciones = {
-        "nivel_1_localappdata": pos_1_local,
-        "nivel_2_proyecto": pos_2_proj,
-        "nivel_3_python_path": pos_3_sys_py,
-        "nivel_3_py_launcher": pos_3_sys_launcher,
-        "nivel_4_portable": pos_4_portable,
-    }
-    for nombre, pos in posiciones.items():
-        assert pos != -1, f"Falta el bloque {nombre} en _init_env.bat"
-
-    assert pos_1_local < pos_2_proj < pos_3_sys_py < pos_3_sys_launcher < pos_4_portable, (
-        f"El orden de búsqueda en _init_env.bat no respeta los 4 niveles: {posiciones}"
+    assert pos_1_local != -1, "Falta verificación del nivel 1 (%VENV_LOCAL_PATH%)."
+    assert pos_2_proj != -1, "Falta verificación del nivel 2 (%VENV_PROJ_PATH%)."
+    assert pos_1_local < pos_2_proj, (
+        "El orden de búsqueda en _init_env.bat debe priorizar %LOCALAPPDATA% sobre %DIR_SUITE%."
     )
 
-    # Mensaje de error claro indicando ejecutar Instalar_Entorno.bat
-    assert "Instalar_Entorno.bat" in texto
-    assert "exit /b 1" in texto
+    # Prohibido buscar Python del sistema o 000_Python_Portable
+    assert "python --version" not in texto_lower
+    assert "py -3" not in texto_lower
+    assert "000_python_portable" not in texto_lower
+
+    # Debe salir con exit /b 1 sin pause (para permitir auto-instalación en Iniciar_App.bat)
+    assert "exit /b 1" in texto_lower
+    assert re.search(r"^\s*pause\b", texto, re.IGNORECASE | re.MULTILINE) is None, (
+        "_init_env.bat no debe contener 'pause'."
+    )
 
 
-def test_instalar_entorno_bat_menu_dos_opciones_uv_y_fallback() -> None:
-    """Verifica menú de 2 opciones, camino `uv` portable y fallback `venv` en `Instalar_Entorno.bat`."""
+def test_instalar_entorno_bat_directo_fallback_no_pause_y_uv() -> None:
+    """Verifica instalación directa en `%LOCALAPPDATA%`, fallback automático, `--no-pause` y `uv`/venv."""
     bat = DIR_SUITE / "Instalar_Entorno.bat"
     texto = bat.read_text(encoding="ascii")
 
-    # Menú de 2 opciones sin permisos de admin
-    assert "[1]" in texto
-    assert "[2]" in texto
-    assert r"%LOCALAPPDATA%\sr-backoffice-suite\.venv" in texto
-    assert r"%DIR_SUITE%\.venv" in texto
+    # Sin menú interactivo [1]/[2]
+    assert "set /p" not in texto.lower(), "Instalar_Entorno.bat no debe tener menú interactivo."
+    assert "[1]" not in texto and "[2]" not in texto
 
-    # Camino A: uv en PATH o tools local + descarga portable opcional + venv 3.12 + uv pip install -e
-    assert r"%LOCALAPPDATA%\sr-backoffice-suite\tools" in texto
+    # Destino principal %LOCALAPPDATA% + fallback automático a %DIR_SUITE%\.venv
+    assert r"%LOCALAPPDATA%\sr-backoffice-suite" in texto
+    assert r"%LOCAL_BASE%\.venv" in texto
+    assert r"%DIR_SUITE%\.venv" in texto
+    assert r"%DIR_SUITE%\.uv_tools" in texto
+
+    # Soporte modo no-interactivo (--no-pause y SR_NO_PAUSE)
+    assert "--no-pause" in texto
+    assert "SR_NO_PAUSE" in texto
+
+    # Camino A: uv portable sin admin + venv 3.12 + uv pip install -e
     assert "uv.exe" in texto
     assert "uv --version" in texto
+    assert "UV_NO_MODIFY_PATH" in texto
     assert "venv --python 3.12" in texto
     assert "pip install --python" in texto
     assert "powershell -NoProfile -ExecutionPolicy Bypass" in texto
@@ -118,6 +125,28 @@ def test_instalar_entorno_bat_menu_dos_opciones_uv_y_fallback() -> None:
 
     # Verificación final de instalación
     assert "-m sr_backoffice gui --check" in texto
+
+
+def test_iniciar_app_bat_autoinstalacion_si_falta_venv() -> None:
+    """Verifica que `Iniciar_App.bat` invoca `Instalar_Entorno.bat --no-pause` y reintenta `_init_env.bat`."""
+    bat = DIR_SUITE / "Iniciar_App.bat"
+    texto = bat.read_text(encoding="ascii")
+
+    call_init = 'call "%DIR_SUITE%\\app\\scripts\\_init_env.bat"'
+    call_instalar = 'call "%DIR_SUITE%\\Instalar_Entorno.bat" --no-pause'
+
+    pos_init_1 = texto.find(call_init)
+    pos_instalar = texto.find(call_instalar)
+    pos_init_2 = texto.find(call_init, pos_instalar + 1) if pos_instalar != -1 else -1
+    pos_gui = texto.find('"%PYTHON_EXE%" -m sr_backoffice gui')
+
+    assert pos_init_1 != -1, "Iniciar_App.bat debe invocar _init_env.bat al inicio."
+    assert pos_instalar != -1, "Iniciar_App.bat debe invocar Instalar_Entorno.bat --no-pause."
+    assert pos_init_2 != -1, "Iniciar_App.bat debe reintentar _init_env.bat tras instalar."
+    assert pos_gui != -1, "Iniciar_App.bat debe lanzar la GUI con sr_backoffice gui."
+    assert pos_init_1 < pos_instalar < pos_init_2 < pos_gui, (
+        "Flujo incorrecto en Iniciar_App.bat: _init_env -> Instalar_Entorno --no-pause -> _init_env -> gui."
+    )
 
 
 def test_gitignore_ignora_venv() -> None:

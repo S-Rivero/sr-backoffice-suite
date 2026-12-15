@@ -2,48 +2,49 @@
 setlocal EnableExtensions
 title SR BackOffice Suite - Instalador de Entorno Aislado
 
+set "NO_PAUSE=0"
+if /i "%~1"=="--no-pause" set "NO_PAUSE=1"
+if "%SR_NO_PAUSE%"=="1" set "NO_PAUSE=1"
+
 set "DIR_SUITE=%~dp0"
 if "%DIR_SUITE:~-1%"=="\" set "DIR_SUITE=%DIR_SUITE:~0,-1%"
 set "DIR_APP=%DIR_SUITE%\app"
-set "VENV_LOCAL=%LOCALAPPDATA%\sr-backoffice-suite\.venv"
+set "LOCAL_BASE=%LOCALAPPDATA%\sr-backoffice-suite"
+set "VENV_LOCAL=%LOCAL_BASE%\.venv"
 set "VENV_PROJ=%DIR_SUITE%\.venv"
-set "UV_TOOLS_DIR=%LOCALAPPDATA%\sr-backoffice-suite\tools"
-set "UV_LOCAL_EXE=%UV_TOOLS_DIR%\uv.exe"
 
 echo.
 echo ============================================================
 echo   SR BACKOFFICE SUITE - INSTALADOR DE ENTORNO AISLADO
 echo ============================================================
 echo.
-echo Seleccione donde instalar el entorno virtual (.venv) sin permisos de admin:
-echo.
-echo   [1] En esta PC (disco local C:\):
-echo       %VENV_LOCAL%
-echo       (Recomendado si el repositorio esta en una unidad de red; mas rapido y sin colisiones entre PCs)
-echo.
-echo   [2] Dentro de la carpeta del proyecto:
-echo       %VENV_PROJ%
-echo       (Autocontenido si el repositorio vive en disco local)
-echo.
-set /p "OPCION=Ingrese opcion [1/2] (Enter = 1): "
-if "%OPCION%"=="" set "OPCION=1"
 
-if "%OPCION%"=="1" (
-    set "TARGET_VENV=%VENV_LOCAL%"
-) else if "%OPCION%"=="2" (
-    set "TARGET_VENV=%VENV_PROJ%"
-) else (
-    echo.
-    echo [ERROR] Opcion invalida: "%OPCION%". Debe ingresar 1 o 2.
-    pause
-    exit /b 1
+REM --- Seleccion automatica de destino: %LOCALAPPDATA% con fallback a %DIR_SUITE%\.venv ---
+set "USE_LOCAL=0"
+if defined LOCALAPPDATA (
+    if not exist "%LOCAL_BASE%" mkdir "%LOCAL_BASE%" >nul 2>&1
+    if exist "%LOCAL_BASE%" (
+        echo ok>"%LOCAL_BASE%\_write_test.tmp" 2>nul
+        if exist "%LOCAL_BASE%\_write_test.tmp" (
+            del /f /q "%LOCAL_BASE%\_write_test.tmp" >nul 2>&1
+            set "USE_LOCAL=1"
+        )
+    )
 )
 
-echo.
-echo [INFO] Destino seleccionado: "%TARGET_VENV%"
+if "%USE_LOCAL%"=="1" (
+    set "TARGET_VENV=%VENV_LOCAL%"
+    set "UV_TOOLS_DIR=%LOCAL_BASE%\tools"
+    echo [INFO] Destino principal (disco local): "%TARGET_VENV%"
+) else (
+    set "TARGET_VENV=%VENV_PROJ%"
+    set "UV_TOOLS_DIR=%DIR_SUITE%\.uv_tools"
+    echo [AVISO] No se pudo escribir en "%LOCAL_BASE%". Usando fallback en proyecto: "%TARGET_VENV%"
+)
+set "UV_LOCAL_EXE=%UV_TOOLS_DIR%\uv.exe"
 echo.
 
-REM --- Deteccion de uv (Camino A) ---
+REM --- Deteccion o descarga automatica de uv portable sin admin (Camino A) ---
 set "UV_EXE="
 uv --version >nul 2>&1
 if not errorlevel 1 (
@@ -53,39 +54,41 @@ if not errorlevel 1 (
 )
 
 if not defined UV_EXE (
-    echo [INFO] No se detecto 'uv' en el sistema ni en "%UV_LOCAL_EXE%".
-    echo [INFO] 'uv' permite instalar Python 3.12 y todas las dependencias sin permisos de admin.
-    set /p "DL_UV=Desea descargar 'uv' portable ahora? [S/N] (Enter = S): "
-    if "%DL_UV%"=="" set "DL_UV=S"
-    if /i "%DL_UV%"=="S" (
-        echo [INFO] Descargando 'uv' portable en "%UV_TOOLS_DIR%"...
-        if not exist "%UV_TOOLS_DIR%" mkdir "%UV_TOOLS_DIR%"
-        powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_INSTALL_DIR='%UV_TOOLS_DIR%'; $env:UV_NO_MODIFY_PATH='1'; irm https://astral.sh/uv/install.ps1 | iex"
-        if exist "%UV_LOCAL_EXE%" (
-            set "UV_EXE=%UV_LOCAL_EXE%"
-            echo [OK] 'uv' descargado correctamente en "%UV_LOCAL_EXE%".
-        ) else (
-            echo [AVISO] No se pudo descargar 'uv'. Se intentara usar Python del sistema (venv).
-        )
+    echo [INFO] Descargando 'uv' portable sin permisos de administrador en "%UV_TOOLS_DIR%"...
+    if not exist "%UV_TOOLS_DIR%" mkdir "%UV_TOOLS_DIR%" >nul 2>&1
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$env:UV_INSTALL_DIR='%UV_TOOLS_DIR%'; $env:UV_NO_MODIFY_PATH='1'; irm https://astral.sh/uv/install.ps1 | iex"
+    if exist "%UV_LOCAL_EXE%" (
+        set "UV_EXE=%UV_LOCAL_EXE%"
+        echo [OK] 'uv' descargado correctamente en "%UV_LOCAL_EXE%".
+    ) else (
+        echo [AVISO] No se pudo descargar 'uv'. Se intentara usar Python del sistema (venv).
     )
 )
 
 REM --- Camino A: Creacion e instalacion con uv ---
 if defined UV_EXE (
     echo.
-    echo [INFO] Creando entorno virtual con uv (Python 3.12)...
+    echo [INFO] Creando entorno virtual con uv (Python 3.12) en "%TARGET_VENV%"...
     "%UV_EXE%" venv --python 3.12 "%TARGET_VENV%"
     if errorlevel 1 (
-        echo [ERROR] Fallo la creacion del entorno con uv.
-        pause
-        exit /b 1
+        if /i "%TARGET_VENV%"=="%VENV_LOCAL%" (
+            echo [AVISO] Fallo la creacion en "%VENV_LOCAL%". Reintentando fallback en "%VENV_PROJ%"...
+            set "TARGET_VENV=%VENV_PROJ%"
+            "%UV_EXE%" venv --python 3.12 "%VENV_PROJ%"
+            if errorlevel 1 (
+                echo [ERROR] Fallo la creacion del entorno con uv.
+                goto :FAIL
+            )
+        ) else (
+            echo [ERROR] Fallo la creacion del entorno con uv.
+            goto :FAIL
+        )
     )
     echo [INFO] Instalando dependencias del proyecto en modo editable...
     "%UV_EXE%" pip install --python "%TARGET_VENV%\Scripts\python.exe" -e "%DIR_APP%"
     if errorlevel 1 (
         echo [ERROR] Fallo la instalacion de dependencias con uv pip.
-        pause
-        exit /b 1
+        goto :FAIL
     )
     goto :VERIFY
 )
@@ -106,18 +109,26 @@ if not errorlevel 1 (
 
 if not defined SYS_PYTHON (
     echo.
-    echo [ERROR CRITICO] No se encontro 'uv' ni Python 3 en el sistema.
-    echo Vuelva a ejecutar Instalar_Entorno.bat y acepte descargar 'uv' portable, o instale Python 3.11+.
-    pause
-    exit /b 1
+    echo [ERROR CRITICO] No se pudo descargar 'uv' ni se encontro Python 3 en el sistema.
+    echo Verifique su conexion a Internet o instale Python 3.11+ y reintente.
+    goto :FAIL
 )
 
-echo [INFO] Creando entorno virtual con "%SYS_PYTHON%" -m venv...
+echo [INFO] Creando entorno virtual con "%SYS_PYTHON%" -m venv en "%TARGET_VENV%"...
 "%SYS_PYTHON%" -m venv "%TARGET_VENV%"
 if errorlevel 1 (
-    echo [ERROR] Fallo la creacion del entorno virtual con venv.
-    pause
-    exit /b 1
+    if /i "%TARGET_VENV%"=="%VENV_LOCAL%" (
+        echo [AVISO] Fallo la creacion en "%VENV_LOCAL%". Reintentando fallback en "%VENV_PROJ%"...
+        set "TARGET_VENV=%VENV_PROJ%"
+        "%SYS_PYTHON%" -m venv "%VENV_PROJ%"
+        if errorlevel 1 (
+            echo [ERROR] Fallo la creacion del entorno virtual con venv.
+            goto :FAIL
+        )
+    ) else (
+        echo [ERROR] Fallo la creacion del entorno virtual con venv.
+        goto :FAIL
+    )
 )
 
 echo [INFO] Instalando dependencias del proyecto en modo editable...
@@ -125,8 +136,7 @@ echo [INFO] Instalando dependencias del proyecto en modo editable...
 "%TARGET_VENV%\Scripts\python.exe" -m pip install -e "%DIR_APP%"
 if errorlevel 1 (
     echo [ERROR] Fallo la instalacion de dependencias con pip.
-    pause
-    exit /b 1
+    goto :FAIL
 )
 
 :VERIFY
@@ -136,16 +146,19 @@ echo [INFO] Verificando instalacion (sr_backoffice gui --check)...
 if errorlevel 1 (
     echo.
     echo [ERROR] La verificacion de la instalacion reporto errores.
-    pause
-    exit /b 1
+    goto :FAIL
 )
 
 echo.
 echo ============================================================
 echo   INSTALACION COMPLETADA CORRECTAMENTE
 echo   Entorno: %TARGET_VENV%
-echo   Ahora puede ejecutar Iniciar_App.bat
 echo ============================================================
 echo.
-pause
+if not "%NO_PAUSE%"=="1" pause
 exit /b 0
+
+:FAIL
+echo.
+if not "%NO_PAUSE%"=="1" pause
+exit /b 1

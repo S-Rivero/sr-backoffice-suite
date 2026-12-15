@@ -79,8 +79,8 @@ sr-backoffice-suite/
 
 ### 3.4 Scripts Batch (Windows)
 
-- Los únicos scripts `.bat` del repositorio son el lanzador mínimo `Iniciar_App.bat`, el instalador de entorno aislado `Instalar_Entorno.bat` y el inicializador `app/scripts/_init_env.bat`.
-- `app/scripts/_init_env.bat` resuelve Python en orden estricto de 4 niveles: `%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe` → `%DIR_SUITE%\.venv\Scripts\python.exe` → Python del sistema (`python` / `py -3`) → `%DIR_PARENT%\000_Python_Portable\python.exe`.
+- Los únicos scripts `.bat` del repositorio son el lanzador con auto-instalación `Iniciar_App.bat`, el instalador directo `Instalar_Entorno.bat` y el inicializador `app/scripts/_init_env.bat`.
+- `app/scripts/_init_env.bat` resuelve Python exclusivamente desde entornos virtuales aislados en 2 niveles (`%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe` → `%DIR_SUITE%\.venv\Scripts\python.exe`), sin fallback a Python del sistema ni `000_Python_Portable`, y devuelve `exit /b 1` sin `pause` para permitir la auto-instalación desde `Iniciar_App.bat`.
 - Todos los scripts `.bat` deben guardarse en **ASCII puro** y con saltos de línea **CRLF** para evitar problemas de codificación en `cmd.exe`.
 
 ---
