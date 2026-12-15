@@ -38,6 +38,7 @@ Suite modular de automatización administrativa y financiera (*Operaciones, Fina
 sr-backoffice-suite/
 ├── Iniciar_App.bat                      # Lanzador mínimo de escritorio (Windows, ASCII + CRLF)
 ├── Instalar_Entorno.bat                 # Instalador 1-clic de entorno aislado `.venv` + `uv` (Windows, ASCII + CRLF)
+├── Desinstalar_Entorno.bat              # Desinstalador incremental seguro 3 escenarios + backup `.zip` (Windows, ASCII + CRLF)
 ├── .env.example                         # Plantilla de variables de entorno locales (`SR_DATA_DIR`)
 ├── app/
 │   ├── pyproject.toml                   # Paquete Python estándar (`sr-backoffice-suite`, src layout)
@@ -109,6 +110,14 @@ Basta con hacer doble clic en **`Iniciar_App.bat`** desde la raíz del repositor
 Al iniciar, `app/scripts/_init_env.bat` trabaja **100% sobre `.venv` aislado** (sin depender del Python del sistema) en este orden estricto:
 1. `%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe`
 2. `%DIR_SUITE%\.venv\Scripts\python.exe`
+
+### Desinstalación y limpieza segura (`Desinstalar_Entorno.bat`)
+
+Para limpiar el entorno o desinstalar la suite sin perder información operativa, ejecutar **`Desinstalar_Entorno.bat`** y elegir entre los 3 escenarios incrementales (`[0]` cancela):
+
+- **`[1]` Borrar `.venv` solo en esta máquina:** elimina `%LOCALAPPDATA%\sr-backoffice-suite\` conservando el repositorio, configuraciones y `datos/`.
+- **`[2]` Limpiar proyecto como recién clonado (incluye `[1]`):** borra además `.venv`, `.uv_tools`, `datos\99_Sistema_No_Tocar\_cache`, `__pycache__`, `.pytest_cache`, `*.egg-info`, `build` y `dist`, manteniendo intactos `datos\01..07`, `.env` y `app\config\*.local.json`.
+- **`[3]` Desinstalar completamente con backup `.zip` previo (incluye `[1]` + `[2]`):** requiere escribir `ELIMINAR`, crea y verifica un backup `.zip` fuera del repositorio (Escritorio o carpeta padre) con `datos\01..07`, `.env` y `app\config\*.local.json` junto a una guía `.txt` de reinstalación, y solo tras verificar el `.zip` elimina la carpeta del proyecto.
 
 ### Instalación manual y comandos desde terminal
 

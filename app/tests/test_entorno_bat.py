@@ -27,6 +27,7 @@ from sr_backoffice.core.paths import DIR_APP, DIR_SRC, DIR_SUITE
 BAT_SCRIPTS = [
     DIR_SUITE / "Iniciar_App.bat",
     DIR_SUITE / "Instalar_Entorno.bat",
+    DIR_SUITE / "Desinstalar_Entorno.bat",
     DIR_APP / "scripts" / "_init_env.bat",
 ]
 
@@ -147,6 +148,44 @@ def test_iniciar_app_bat_autoinstalacion_si_falta_venv() -> None:
     assert pos_init_1 < pos_instalar < pos_init_2 < pos_gui, (
         "Flujo incorrecto en Iniciar_App.bat: _init_env -> Instalar_Entorno --no-pause -> _init_env -> gui."
     )
+
+
+def test_desinstalar_entorno_bat_tres_escenarios_backup_y_autolimpieza() -> None:
+    """Verifica escenarios `[1]`, `[2]`, `[3]`, confirmación `ELIMINAR`, backup `.zip`, guía y `rmdir` desacoplado."""
+    bat = DIR_SUITE / "Desinstalar_Entorno.bat"
+    texto = bat.read_text(encoding="ascii")
+
+    # Menú incremental [1], [2], [3] + [0] Cancelar
+    assert "[1]" in texto
+    assert "[2]" in texto
+    assert "[3]" in texto
+    assert "[0]" in texto
+
+    # Escenario [1]: %LOCALAPPDATA%\sr-backoffice-suite
+    assert r"%LOCALAPPDATA%\sr-backoffice-suite" in texto
+    assert "call :CLEAN_LOCAL" in texto
+
+    # Escenario [2]: limpieza de proyecto conservando datos 01..07, .env y *.local.json
+    assert "call :CLEAN_PROJECT" in texto
+    assert r"%DIR_SUITE%\.venv" in texto
+    assert r"%DIR_SUITE%\.uv_tools" in texto
+    assert r"99_Sistema_No_Tocar\_cache" in texto
+    assert "__pycache__" in texto
+    assert ".pytest_cache" in texto
+    assert ".egg-info" in texto
+
+    # Escenario [3]: doble confirmación ELIMINAR + Compress-Archive + verificación obligatoria .zip
+    assert 'if not "%CONF3%"=="ELIMINAR"' in texto
+    assert "Compress-Archive" in texto
+    assert 'if not exist "%BACKUP_ZIP%" goto :BACKUP_FAIL' in texto
+
+    # Guía de reinstalación con URL del repositorio
+    assert "git clone https://github.com/S-Rivero/sr-backoffice-suite.git" in texto
+
+    # Borrado desacoplado desde %TEMP%
+    assert 'cd /d "%TEMP%"' in texto
+    assert "ping -n 3 127.0.0.1" in texto
+    assert "rmdir /s /q" in texto
 
 
 def test_gitignore_ignora_venv() -> None:

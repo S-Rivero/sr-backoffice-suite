@@ -12,6 +12,7 @@ Para el marco metodológico completo (sesiones de diseño/ejecución y gobernanz
 sr-backoffice-suite/
 ├── Iniciar_App.bat                  # Lanzador mínimo de escritorio (Windows, ASCII + CRLF)
 ├── Instalar_Entorno.bat             # Instalador 1-clic de entorno aislado `.venv` + `uv` (Windows, ASCII + CRLF)
+├── Desinstalar_Entorno.bat          # Desinstalador incremental seguro 3 escenarios + backup `.zip` (Windows, ASCII + CRLF)
 ├── .env.example                     # Plantilla de variables de entorno locales
 ├── app/
 │   ├── pyproject.toml               # Metadatos del paquete (`sr-backoffice-suite`, src layout)
@@ -79,7 +80,7 @@ sr-backoffice-suite/
 
 ### 3.4 Scripts Batch (Windows)
 
-- Los únicos scripts `.bat` del repositorio son el lanzador con auto-instalación `Iniciar_App.bat`, el instalador directo `Instalar_Entorno.bat` y el inicializador `app/scripts/_init_env.bat`.
+- Los únicos scripts `.bat` del repositorio son el lanzador con auto-instalación `Iniciar_App.bat`, el instalador directo `Instalar_Entorno.bat`, el desinstalador incremental `Desinstalar_Entorno.bat` y el inicializador `app/scripts/_init_env.bat`.
 - `app/scripts/_init_env.bat` resuelve Python exclusivamente desde entornos virtuales aislados en 2 niveles (`%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe` → `%DIR_SUITE%\.venv\Scripts\python.exe`), sin fallback a Python del sistema ni `000_Python_Portable`, y devuelve `exit /b 1` sin `pause` para permitir la auto-instalación desde `Iniciar_App.bat`.
 - Todos los scripts `.bat` deben guardarse en **ASCII puro** y con saltos de línea **CRLF** para evitar problemas de codificación en `cmd.exe`.
 
