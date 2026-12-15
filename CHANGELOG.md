@@ -8,6 +8,16 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ## [Unreleased]
 
+### Added
+- **Instalador directo de entorno aislado (`Instalar_Entorno.bat`):** script Windows en ASCII puro + CRLF sin permisos de administrador ni menú interactivo: instala directamente en `%LOCALAPPDATA%\sr-backoffice-suite\.venv` (con fallback automático a `%DIR_SUITE%\.venv` si falla escritura/creación en `%LOCALAPPDATA%`), descarga y usa `uv` portable (`UV_NO_MODIFY_PATH=1`, `uv venv --python 3.12` + `uv pip install -e ./app`) con fallback estándar `python -m venv` / `py -3 -m venv` + `pip install -e ./app`, soporte `--no-pause` / `SR_NO_PAUSE=1` y verificación final `sr_backoffice gui --check`.
+- **Desinstalador incremental seguro (`Desinstalar_Entorno.bat`):** script Windows en ASCII puro + CRLF sin permisos de administrador con 3 escenarios incrementales (`[1]` borra `.venv` local en `%LOCALAPPDATA%`, `[2]` limpia artefactos del proyecto como recién clonado conservando `datos\01..07`, `.env` y `app\config\*.local.json`, `[3]` exige escribir `ELIMINAR`, genera y verifica un backup `.zip` fuera del repo vía `Compress-Archive` + guía `.txt` de reinstalación con `git clone`, y ejecuta `rmdir /s /q` desacoplado desde `%TEMP%`).
+- **Tests de entorno batch y dependencias (`app/tests/test_entorno_bat.py`):** validación automatizada de ASCII puro + CRLF en los 4 scripts `.bat`, búsqueda estricta de 2 niveles `.venv` sin Python del sistema/portable ni `pause` en `_init_env.bat`, instalación directa + fallback + `--no-pause` en `Instalar_Entorno.bat`, auto-instalación en `Iniciar_App.bat`, escenarios incrementales + backup verificado en `Desinstalar_Entorno.bat`, regla `.venv/` en `.gitignore` y auditoría AST de dependencias reales en `app/pyproject.toml`.
+
+### Changed
+- **Entorno 100% `.venv` y auto-instalación transparente (`app/scripts/_init_env.bat`, `Iniciar_App.bat`):** `_init_env.bat` busca exclusivamente en 2 niveles (`%LOCALAPPDATA%\sr-backoffice-suite\.venv` → `%DIR_SUITE%\.venv`) y sale con `exit /b 1` sin `pause` si falta el entorno; `Iniciar_App.bat` detecta ese estado y dispara automáticamente `Instalar_Entorno.bat --no-pause` antes de reintentar `_init_env.bat` y levantar la GUI.
+- **Auditoría de dependencias y versión en `app/pyproject.toml`:** alineación de `version` a `"0.2.1"` e incorporación explícita de `numpy` y `Pillow` junto a las dependencias declaradas (`pandas`, `openpyxl`, `xlrd`, `python-calamine`, `pypdf`, `pdfplumber`, `nicegui`, `pywebview`).
+- **Documentación (`AGENTS.md`, `README.md`):** actualización de §3.4 Scripts Batch y guía de instalación cero fricción en Windows con `Iniciar_App.bat` / `Instalar_Entorno.bat`.
+
 ---
 
 ## [0.2.1] - 2026-12-15

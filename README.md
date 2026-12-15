@@ -37,6 +37,8 @@ Suite modular de automatización administrativa y financiera (*Operaciones, Fina
 ```text
 sr-backoffice-suite/
 ├── Iniciar_App.bat                      # Lanzador mínimo de escritorio (Windows, ASCII + CRLF)
+├── Instalar_Entorno.bat                 # Instalador 1-clic de entorno aislado `.venv` + `uv` (Windows, ASCII + CRLF)
+├── Desinstalar_Entorno.bat              # Desinstalador incremental seguro 3 escenarios + backup `.zip` (Windows, ASCII + CRLF)
 ├── .env.example                         # Plantilla de variables de entorno locales (`SR_DATA_DIR`)
 ├── app/
 │   ├── pyproject.toml                   # Paquete Python estándar (`sr-backoffice-suite`, src layout)
@@ -95,6 +97,30 @@ Copiar [`app/config/negocio.example.json`](app/config/negocio.example.json) a `a
 
 ## Instalación, CLI Unificada y Pruebas
 
+### Instalación rápida en Windows (cero fricción, sin permisos de administrador)
+
+Basta con hacer doble clic en **`Iniciar_App.bat`** desde la raíz del repositorio:
+
+- Si aún no existe un entorno virtual `.venv`, `Iniciar_App.bat` ejecuta automáticamente **`Instalar_Entorno.bat --no-pause`** y luego inicia la interfaz gráfica.
+- También puede ejecutarse `Instalar_Entorno.bat` manualmente en cualquier momento para crear o reparar el entorno aislado sin menús interactivos:
+  - **Destino principal (automático):** `%LOCALAPPDATA%\sr-backoffice-suite\.venv` en disco local `C:\` (evita ejecutar Python a través de una unidad de red y previene colisiones entre PCs).
+  - **Fallback automático:** si no se puede crear/escribir en `%LOCALAPPDATA%`, instala automáticamente en `.\.venv` dentro de la carpeta del proyecto.
+- El instalador busca `uv` en `PATH` o `%LOCALAPPDATA%\sr-backoffice-suite\tools\uv.exe`; si no está disponible, descarga `uv` en modo portable sin permisos de administrador (`UV_NO_MODIFY_PATH=1`) y aprovisiona Python 3.12 + dependencias (`uv venv --python 3.12` + `uv pip install -e ./app`). Como alternativa ante falta de `uv`, incluye fallback estándar a `python -m venv` / `py -3 -m venv` + `pip install -e ./app`.
+
+Al iniciar, `app/scripts/_init_env.bat` trabaja **100% sobre `.venv` aislado** (sin depender del Python del sistema) en este orden estricto:
+1. `%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe`
+2. `%DIR_SUITE%\.venv\Scripts\python.exe`
+
+### Desinstalación y limpieza segura (`Desinstalar_Entorno.bat`)
+
+Para limpiar el entorno o desinstalar la suite sin perder información operativa, ejecutar **`Desinstalar_Entorno.bat`** y elegir entre los 3 escenarios incrementales (`[0]` cancela):
+
+- **`[1]` Borrar `.venv` solo en esta máquina:** elimina `%LOCALAPPDATA%\sr-backoffice-suite\` conservando el repositorio, configuraciones y `datos/`.
+- **`[2]` Limpiar proyecto como recién clonado (incluye `[1]`):** borra además `.venv`, `.uv_tools`, `datos\99_Sistema_No_Tocar\_cache`, `__pycache__`, `.pytest_cache`, `*.egg-info`, `build` y `dist`, manteniendo intactos `datos\01..07`, `.env` y `app\config\*.local.json`.
+- **`[3]` Desinstalar completamente con backup `.zip` previo (incluye `[1]` + `[2]`):** requiere escribir `ELIMINAR`, crea y verifica un backup `.zip` fuera del repositorio (Escritorio o carpeta padre) con `datos\01..07`, `.env` y `app\config\*.local.json` junto a una guía `.txt` de reinstalación, y solo tras verificar el `.zip` elimina la carpeta del proyecto.
+
+### Instalación manual y comandos desde terminal
+
 Ejecutar los comandos desde la raíz del repositorio:
 
 ```powershell
@@ -104,7 +130,7 @@ python -m pip install --no-deps -e ./app
 # Diagnóstico determinista de la GUI (imports 31/31, rutas y escaneadores sin levantar servidor)
 python -m sr_backoffice gui --check
 
-# Suite completa de tests automatizados (79 tests en tmp_path, 7/7 DEMO $0.00 y 0 leaks)
+# Suite completa de tests automatizados (en tmp_path, 7/7 DEMO $0.00 y 0 leaks)
 python -m pytest app/tests -v
 
 # Inspeccionar rutas efectivas resueltas en caliente
