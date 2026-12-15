@@ -5,11 +5,16 @@ SR BackOffice Suite — Pestaña 06: Nivelación de Precios Web (Data-Driven por
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from sr_backoffice.core.config_negocio import get_erp_config, get_tiendas
 from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.module_flow import (
+    render_bloque_entradas,
+    render_bloque_resultados,
+)
 from sr_backoffice.gui.components.ui_kit import empty_state, page_header, section_card
 from sr_backoffice.gui.scanners import (
     listar_lotes_nivelacion,
@@ -29,6 +34,25 @@ def _tiendas_web_habilitadas() -> List[Dict[str, Any]]:
         return []
 
 
+def _archivo_reciente_en_dir(carpeta: Path, excluir_prefijo: Optional[str] = None) -> Optional[Path]:
+    if not carpeta.exists() or not carpeta.is_dir():
+        return None
+    candidatos = []
+    for f in carpeta.iterdir():
+        if not f.is_file() or f.name.startswith("~$") or f.name.startswith("."):
+            continue
+        if excluir_prefijo and f.name.lower().startswith(excluir_prefijo.lower()):
+            continue
+        try:
+            candidatos.append((f.stat().st_mtime, f))
+        except Exception:
+            candidatos.append((0.0, f))
+    if not candidatos:
+        return None
+    candidatos.sort(key=lambda item: item[0], reverse=True)
+    return candidatos[0][1]
+
+
 def construir_tab_precios_web(
     state: Dict[str, Any],
     ejecutar_tarea: Callable[..., Any],
@@ -46,6 +70,10 @@ def construir_tab_precios_web(
     ]
     erp_nombre = str(get_erp_config().get("nombre", "ERP")).strip() or "ERP"
 
+    dir_lotes = get_path("nivelacion_precios", "1_Entrada_Lotes")
+    dir_resultados = get_path("nivelacion_precios", "2_Resultados")
+    dir_maestro = get_path("nivelacion_precios", "3_Maestro")
+
     page_header(
         emoji="🏷️",
         titulo="Nivelación de Precios Web",
@@ -55,27 +83,9 @@ def construir_tab_precios_web(
         ),
         periodo_badge=("Por lotes", "info"),
         folder_buttons=[
-            (
-                "Entrada Lotes",
-                "folder_open",
-                lambda: abrir_path_so(
-                    get_path("nivelacion_precios", "1_Entrada_Lotes"), True, ui.notify
-                ),
-            ),
-            (
-                "Resultados",
-                "folder_special",
-                lambda: abrir_path_so(
-                    get_path("nivelacion_precios", "2_Resultados"), True, ui.notify
-                ),
-            ),
-            (
-                "Maestro",
-                "folder",
-                lambda: abrir_path_so(
-                    get_path("nivelacion_precios", "3_Maestro"), True, ui.notify
-                ),
-            ),
+            ("Entrada Lotes", "folder_open", lambda: abrir_path_so(dir_lotes, True, ui.notify)),
+            ("Resultados", "folder_special", lambda: abrir_path_so(dir_resultados, True, ui.notify)),
+            ("Maestro", "folder", lambda: abrir_path_so(dir_maestro, True, ui.notify)),
         ],
     )
 
@@ -92,9 +102,86 @@ def construir_tab_precios_web(
         except Exception:
             state["lp_lote_sel"] = lotes_init[-1]
 
-    # Card 1: Gestión de Lotes & Maestro
+    # ----------------------------------------------------
+    # BLOQUE 1: CHECKLIST DE INSUMOS DEL LOTE SELECCIONADO
+    # ----------------------------------------------------
+    @ui.refreshable
+    def checklist_precios() -> None:
+        lote = state.get("lp_lote_sel")
+        if lote:
+            try:
+                mod_cfg = cargar_modulo_servicio("sr_backoffice.nivelacion_precios.cfg_maestro")
+                rutas_lote = mod_cfg.obtener_rutas_lote(lote)
+                dir_ent_lote = Path(rutas_lote["entrada"])
+            except Exception:
+                dir_ent_lote = dir_lotes / str(lote)
+        else:
+            dir_ent_lote = dir_lotes
+
+        lista_detectada: Optional[Path] = None
+        if lote and dir_ent_lote.exists():
+            for f in sorted(dir_ent_lote.iterdir()):
+                if f.is_file() and f.name.lower().startswith("lista_") and not f.name.startswith("~$"):
+                    lista_detectada = f
+                    break
+
+        export_tienda = (
+            _archivo_reciente_en_dir(dir_ent_lote, excluir_prefijo="lista_")
+            if lote
+            else None
+        )
+        maestro_det = _archivo_reciente_en_dir(dir_maestro)
+
+        slots = [
+            {
+                "label": f"Lista Nueva ({lote or 'sin lote'})",
+                "destino_dir": dir_ent_lote,
+                "detectado": lista_detectada,
+                "requerido": True,
+                "prefijo_fijo": f"Lista_{lote}" if lote else "Lista_Nueva",
+                "extensiones": [".xlsx", ".xls"],
+                "multiple": False,
+                "descripcion": "Lista de precios nueva con IVA para el lote seleccionado.",
+            },
+            {
+                "label": f"Exportaciones Tiendas ({nombres_tiendas})",
+                "destino_dir": dir_ent_lote,
+                "detectado": export_tienda,
+                "requerido": True,
+                "prefijo_fijo": None,
+                "extensiones": [".csv", ".xlsx", ".xls"],
+                "multiple": True,
+                "btn_label": "+ Cargar Tiendas",
+                "descripcion": "Exportaciones actuales de precios de tus tiendas web.",
+            },
+            {
+                "label": "Maestro de Equivalencias",
+                "destino_dir": dir_maestro,
+                "detectado": maestro_det,
+                "requerido": False,
+                "prefijo_fijo": None,
+                "extensiones": [".xlsx"],
+                "multiple": False,
+                "descripcion": "Archivo maestro de SKUs, combos y equivalencias entre tiendas.",
+            },
+        ]
+
+        render_bloque_entradas(
+            titulo="Insumos del Lote",
+            slots=slots,
+            on_refresh=checklist_precios.refresh,
+            badge_contexto=f"Lote: {lote}" if lote else "Sin lote activo",
+            log_console_ref=log_console_ref,
+            subtitulo="Cargá la Lista Nueva (con prefijo protegido) y las exportaciones de tiendas del lote.",
+        )
+
+    checklist_precios()
+
+    # ----------------------------------------------------
+    # BLOQUE 2: CREACIÓN DE LOTE Y EJECUCIÓN DE NIVELACIÓN
+    # ----------------------------------------------------
     with section_card("p-4"):
-        ui.label("📁 1. Crear Nuevo Lote / Maestro de Configuración").classes(
+        ui.label("2. Crear Lote, Configurar y Ejecutar Nivelación").classes(
             "font-bold sr-heading text-sm"
         )
         with ui.row().classes("w-full items-center gap-3 flex-wrap"):
@@ -156,21 +243,22 @@ def construir_tab_precios_web(
                 "outline dense no-caps"
             ).classes("text-xs px-2.5 sr-border sr-text")
 
-    # Card 2: Ejecución de Nivelación y Exportables
-    with section_card("p-4"):
-        ui.label("🚀 2. Ejecutar Nivelación Unificada y Generar Importables").classes(
-            "font-bold sr-heading text-sm"
-        )
+        ui.separator().classes("my-1 opacity-40")
+
         ui.label(
             "Grupo 1: Lista c/IVA + Tiendas Base (aislado de ML) → Grupo 2: ML vs (Base + recargo) + bultos TN + comparativa 7 solapas + importables."
         ).classes("text-xs sr-muted")
+
+        def _on_lote_change(e: Any) -> None:
+            state.update({"lp_lote_sel": e.value})
+            checklist_precios.refresh()
 
         with ui.row().classes("w-full items-center gap-2"):
             sel_lote_lp = ui.select(
                 label="Lote a procesar",
                 options=lotes_init,
                 value=state.get("lp_lote_sel"),
-                on_change=lambda e: state.update({"lp_lote_sel": e.value}),
+                on_change=_on_lote_change,
             ).props("dense options-dense outlined").classes("flex-1 text-xs")
 
             def refrescar_lotes_lp(seleccionar: Optional[str] = None) -> None:
@@ -184,6 +272,7 @@ def construir_tab_precios_web(
                     state["lp_lote_sel"] = sel_lote_lp.value
                 sel_lote_lp.update()
                 _render_estado_inicial_lp()
+                checklist_precios.refresh()
 
             ui.button(icon="refresh", on_click=lambda: refrescar_lotes_lp()).props(
                 "outline dense"
@@ -366,3 +455,14 @@ def construir_tab_precios_web(
                 ui.button(lbl_f, on_click=fn_f).props("outline dense no-caps").classes(
                     "text-xs px-2.5 sr-border sr-text"
                 )
+
+    # ----------------------------------------------------
+    # BLOQUE 3: RESULTADOS RECIENTES
+    # ----------------------------------------------------
+    render_bloque_resultados(
+        carpetas=dir_resultados,
+        limite=5,
+        titulo="Resultados Recientes",
+        subtitulo="Últimos archivos generados en 2_Resultados/ (comparativas, listas e importables).",
+        log_console_ref=log_console_ref,
+    )

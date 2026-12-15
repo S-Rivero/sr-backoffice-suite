@@ -11,12 +11,14 @@ from typing import Any, Callable, Dict, Optional
 from sr_backoffice.core.config_negocio import get_bancos_config, get_erp_config
 from sr_backoffice.core.paths import get_module_dir, get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.module_flow import render_bloque_resultados
 from sr_backoffice.gui.components.ui_kit import (
     empty_state,
     page_header,
     section_card,
     status_badge,
 )
+from sr_backoffice.gui.components.upload_modal import abrir_modal_carga
 from sr_backoffice.gui.scanners import escanear_disponibilidad_bancos
 from sr_backoffice.gui.state import BANCOS_BASE
 from sr_backoffice.services import cargar_modulo_servicio, ejecutar_servicio
@@ -66,9 +68,86 @@ def construir_tab_bancos(
     erp_pref = _erp_prefijo_ejemplo()
     bancos_opts = _bancos_opciones()
     bancos_lista_txt = ", ".join(bancos_opts)
+    dir_resultados = get_path("conciliacion_bancaria", "2_Resultados")
 
     if state.get("banco_sel") not in bancos_opts and bancos_opts:
         state["banco_sel"] = bancos_opts[0]
+
+    def _periodo_prefijo_banco() -> str:
+        per_sel = str(state.get("cb_periodo_sel") or "")
+        if per_sel and per_sel != "Auto (Detectar)" and "-" in per_sel:
+            return per_sel.replace("-", "_")
+        return f"{state['anio']}_{str(state['mes']).zfill(2)}"
+
+    def _abrir_carga_banco() -> None:
+        banco = str(state.get("banco_sel") or "Galicia")
+        banco_slug = banco.lower()
+        dest_dir = get_path("conciliacion_bancaria", f"1_Entrada/{banco_slug}")
+        per_tag = _periodo_prefijo_banco()
+
+        with ui.dialog() as dlg_tipo, ui.card().classes(
+            "sr-dialog-card p-5 w-[440px] max-w-[95vw] gap-3"
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("cloud_upload", size="20px", color="primary")
+                    ui.label(f"Cargar insumo — {banco}").classes(
+                        "font-bold sr-heading text-sm"
+                    )
+                ui.button(icon="close", on_click=dlg_tipo.close).props(
+                    "flat round dense"
+                ).classes("sr-muted")
+
+            ui.label(
+                f"Elegí qué archivo querés subir para {banco} (período {per_tag.replace('_', '-')}):"
+            ).classes("text-xs sr-muted")
+
+            opciones_insumo = (
+                (
+                    f"Reporte {erp_nom} (.xls / .xlsx)",
+                    f"{per_tag}-{erp_pref}-{banco_slug}",
+                    [".xls", ".xlsx"],
+                    f"Mayor / reporte {erp_nom} de cuenta bancaria {banco}.",
+                ),
+                (
+                    f"Extracto Bancario {banco} (.csv / .xlsx)",
+                    f"{per_tag}-Movimientos-{banco}",
+                    [".csv", ".xlsx", ".xls"],
+                    f"Extracto de movimientos descargado del homebanking {banco}.",
+                ),
+                (
+                    f"Resumen Oficial PDF {banco} (.pdf)",
+                    f"{per_tag}-ResumenCuenta-{banco}",
+                    [".pdf"],
+                    f"Resumen mensual PDF oficial de {banco} para auditoría.",
+                ),
+            )
+
+            for lbl_opt, pref_opt, exts_opt, desc_opt in opciones_insumo:
+
+                def _lanzar(
+                    t: str = lbl_opt,
+                    pf: str = pref_opt,
+                    ex: list[str] = exts_opt,
+                    ds: str = desc_opt,
+                ) -> None:
+                    dlg_tipo.close()
+                    abrir_modal_carga(
+                        titulo=f"{banco} — {t}",
+                        destino_dir=dest_dir,
+                        prefijo_fijo=pf,
+                        extensiones=ex,
+                        multiple=False,
+                        descripcion=ds,
+                        on_uploaded=lambda _r: matriz_disponibilidad.refresh(),
+                        log_console_ref=log_console_ref,
+                    )
+
+                ui.button(lbl_opt, icon="upload_file", on_click=_lanzar).props(
+                    "outline color=primary dense no-caps align=left"
+                ).classes("w-full text-xs font-semibold px-3 py-1.5")
+
+        dlg_tipo.open()
 
     page_header(
         emoji="🏛️",
@@ -79,6 +158,7 @@ def construir_tab_bancos(
         ),
         periodo_badge=("Auto / Selector propio", "info"),
         folder_buttons=[
+            ("+ Cargar insumos", "upload_file", _abrir_carga_banco),
             (
                 "Entrada",
                 "folder_open",
@@ -89,9 +169,7 @@ def construir_tab_bancos(
             (
                 "Resultados",
                 "folder_special",
-                lambda: abrir_path_so(
-                    get_path("conciliacion_bancaria", "2_Resultados"), True, ui.notify
-                ),
+                lambda: abrir_path_so(dir_resultados, True, ui.notify),
             ),
         ],
     )
@@ -233,6 +311,12 @@ def construir_tab_bancos(
             ).props("color=secondary no-caps").classes("flex-1 text-xs font-bold")
 
             ui.button(
+                "+ Cargar insumos",
+                icon="upload_file",
+                on_click=_abrir_carga_banco,
+            ).props("outline color=primary dense no-caps").classes("text-xs font-semibold px-3")
+
+            ui.button(
                 "Auditar Resumen PDF (Comafi)",
                 icon="verified",
                 on_click=lambda: ejecutar_tarea("Auditoría PDF Oficial", run_auditar_pdf_comafi),
@@ -280,8 +364,8 @@ def construir_tab_bancos(
                     icono="account_balance",
                     titulo="Sin insumos bancarios detectados",
                     descripcion=(
-                        f"Cargá los extractos bancarios y reportes {erp_nom} en "
-                        "1_Entrada/<banco>/ y presioná Actualizar."
+                        f"Cargá los extractos bancarios y reportes {erp_nom} con '+ Cargar insumos' "
+                        "o en 1_Entrada/<banco>/ y presioná Actualizar."
                     ),
                 )
                 return
@@ -366,7 +450,16 @@ def construir_tab_bancos(
 
         matriz_disponibilidad()
 
-    # --- TARJETA 3: GUÍA PRÁCTICA DE CARGA ---
+    # --- BLOQUE 3: RESULTADOS RECIENTES ---
+    render_bloque_resultados(
+        carpetas=dir_resultados,
+        limite=5,
+        titulo="Resultados Recientes",
+        subtitulo="Últimos reportes de conciliación bancaria generados en 2_Resultados/.",
+        log_console_ref=log_console_ref,
+    )
+
+    # --- TARJETA GUÍA PRÁCTICA DE CARGA ---
     dir_cb_rel = get_module_dir("conciliacion_bancaria").name
     with section_card("p-4"):
         with ui.row().classes("items-center gap-2"):

@@ -424,7 +424,7 @@ if __name__ == "__main__":
     if args.archivo:
         archivos_test = [args.archivo]
     else:
-        dropzone = get_path("facturas_proveedores", "mercadolibre")
+        dropzone = get_path("facturas_proveedores", "1_Entrada/mercadolibre")
         if dropzone.exists():
             archivos_test = sorted(
                 list(dropzone.glob("*.pdf")) + list(dropzone.glob("*.PDF"))

@@ -4,14 +4,36 @@ SR BackOffice Suite — Pestaña 05: Analytics E-Commerce (Contribución Margina
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional
 
 from sr_backoffice.core.config_negocio import get_tiendas
 from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.module_flow import (
+    render_bloque_entradas,
+    render_bloque_resultados,
+)
 from sr_backoffice.gui.components.ui_kit import page_header, section_card
 from sr_backoffice.gui.state import OPCIONES_ANIO, OPCIONES_MES
 from sr_backoffice.services import cargar_modulo_servicio, ejecutar_servicio
+
+
+def _archivo_mas_reciente(carpeta: Path) -> Optional[Path]:
+    if not carpeta.exists() or not carpeta.is_dir():
+        return None
+    candidatos = []
+    for f in carpeta.iterdir():
+        if not f.is_file() or f.name.startswith("~$") or f.name.startswith("."):
+            continue
+        try:
+            candidatos.append((f.stat().st_mtime, f))
+        except Exception:
+            candidatos.append((0.0, f))
+    if not candidatos:
+        return None
+    candidatos.sort(key=lambda item: item[0], reverse=True)
+    return candidatos[0][1]
 
 
 def _construir_opciones_cm_tiendas() -> Dict[str, str]:
@@ -47,7 +69,12 @@ def construir_tab_analytics(
     """
     from nicegui import ui
 
-    _ = log_console_ref
+    dir_est_erp = get_path("analytics_ecommerce", "1_Entrada/estadisticas_erp")
+    dir_est_cf = get_path("analytics_ecommerce", "1_Entrada/estad_prod_cf")
+    dir_mayor_gastos = get_path("analytics_ecommerce", "1_Entrada/mayor_gastos")
+    dir_listas_costos = get_path("analytics_ecommerce", "3_Maestros/listas_de_costos")
+    dir_res_cm = get_path("analytics_ecommerce", "2_Resultados/contribucion_marginal")
+    dir_res_ing = get_path("analytics_ecommerce", "2_Resultados/ingresos")
 
     page_header(
         emoji="📊",
@@ -61,11 +88,7 @@ def construir_tab_analytics(
             (
                 "Maestros/Costos",
                 "folder",
-                lambda: abrir_path_so(
-                    get_path("analytics_ecommerce", "3_Maestros/listas_de_costos"),
-                    True,
-                    ui.notify,
-                ),
+                lambda: abrir_path_so(dir_listas_costos, True, ui.notify),
             ),
             (
                 "Resultados",
@@ -79,6 +102,67 @@ def construir_tab_analytics(
         ],
     )
 
+    # ----------------------------------------------------
+    # BLOQUE 1: CHECKLIST DE INSUMOS CLAVE
+    # ----------------------------------------------------
+    @ui.refreshable
+    def checklist_analytics() -> None:
+        slots = [
+            {
+                "label": "Estadísticas ERP",
+                "destino_dir": dir_est_erp,
+                "detectado": _archivo_mas_reciente(dir_est_erp),
+                "requerido": True,
+                "prefijo_fijo": None,
+                "extensiones": [".xls", ".xlsx", ".csv"],
+                "multiple": True,
+                "descripcion": "Reportes de estadísticas de ventas exportados del ERP.",
+            },
+            {
+                "label": "Estadísticas Prod CF",
+                "destino_dir": dir_est_cf,
+                "detectado": _archivo_mas_reciente(dir_est_cf),
+                "requerido": True,
+                "prefijo_fijo": None,
+                "extensiones": [".xls", ".xlsx", ".csv"],
+                "multiple": True,
+                "descripcion": "Estadísticas de productos Consumidor Final.",
+            },
+            {
+                "label": "Mayor de Gastos",
+                "destino_dir": dir_mayor_gastos,
+                "detectado": _archivo_mas_reciente(dir_mayor_gastos),
+                "requerido": False,
+                "prefijo_fijo": None,
+                "extensiones": [".xls", ".xlsx", ".csv"],
+                "multiple": True,
+                "descripcion": "Mayor contable de gastos y servicios operativos.",
+            },
+            {
+                "label": "Listas de Costos",
+                "destino_dir": dir_listas_costos,
+                "detectado": _archivo_mas_reciente(dir_listas_costos),
+                "requerido": True,
+                "prefijo_fijo": None,
+                "extensiones": [".xlsx", ".xls"],
+                "multiple": True,
+                "descripcion": "Listas de costos maestras de proveedores / fábrica.",
+            },
+        ]
+        render_bloque_entradas(
+            titulo="Archivos de Entrada y Maestros",
+            slots=slots,
+            on_refresh=checklist_analytics.refresh,
+            badge_contexto="Insumos Analytics",
+            log_console_ref=log_console_ref,
+            subtitulo="Muestra el archivo más reciente en cada carpeta de entrada.",
+        )
+
+    checklist_analytics()
+
+    # ----------------------------------------------------
+    # BLOQUE 2: EJECUCIÓN (CONTRIBUCIÓN MARGINAL / INGRESOS)
+    # ----------------------------------------------------
     with ui.tabs().props("dense align=left no-caps").classes(
         "w-full border-b sr-border sr-text"
     ) as sub_tabs:
@@ -136,7 +220,7 @@ def construir_tab_analytics(
                 # 3. Resumen Estadísticas
                 with section_card("col-span-1 md:col-span-2"):
                     with ui.column().classes("gap-0.5"):
-                        ui.label("📊 Generar Resumen Estadísticas (Contribución Marginal)").classes(
+                        ui.label("2. Generar Resumen Estadísticas (Contribución Marginal)").classes(
                             "font-bold sr-heading text-sm"
                         )
                         ui.label(
@@ -233,11 +317,7 @@ def construir_tab_analytics(
                         ui.button(
                             "Abrir Resultados CM",
                             icon="folder_special",
-                            on_click=lambda: abrir_path_so(
-                                get_path("analytics_ecommerce", "2_Resultados/contribucion_marginal"),
-                                True,
-                                ui.notify,
-                            ),
+                            on_click=lambda: abrir_path_so(dir_res_cm, True, ui.notify),
                         ).props("outline color=secondary dense no-caps").classes("text-xs")
 
         # ----------------------------------------------------
@@ -247,7 +327,7 @@ def construir_tab_analytics(
             with section_card():
                 with ui.row().classes("w-full items-center justify-between"):
                     with ui.column().classes("gap-0.5"):
-                        ui.label("🚀 Pipeline Completo: Ingresos Consolidados").classes(
+                        ui.label("2. Pipeline Completo: Ingresos Consolidados").classes(
                             "font-bold sr-heading text-sm"
                         )
                         ui.label(
@@ -321,11 +401,7 @@ def construir_tab_analytics(
                         ui.button(
                             "Resultados Ingresos",
                             icon="folder_open",
-                            on_click=lambda: abrir_path_so(
-                                get_path("analytics_ecommerce", "2_Resultados/ingresos"),
-                                True,
-                                ui.notify,
-                            ),
+                            on_click=lambda: abrir_path_so(dir_res_ing, True, ui.notify),
                         ).props("outline dense no-caps").classes("text-xs px-3 sr-border sr-text")
                         ui.button(
                             "Intermedios",
@@ -383,3 +459,14 @@ def construir_tab_analytics(
                                 icon=ico_s,
                                 on_click=lambda n=lbl_s, f=fn_s: ejecutar_tarea(n, f),
                             ).props("outline color=secondary dense no-caps").classes("text-xs p-2")
+
+    # ----------------------------------------------------
+    # BLOQUE 3: RESULTADOS RECIENTES
+    # ----------------------------------------------------
+    render_bloque_resultados(
+        carpetas=[dir_res_cm, dir_res_ing],
+        limite=5,
+        titulo="Resultados Recientes",
+        subtitulo="Últimos reportes generados en Contribución Marginal e Ingresos.",
+        log_console_ref=log_console_ref,
+    )

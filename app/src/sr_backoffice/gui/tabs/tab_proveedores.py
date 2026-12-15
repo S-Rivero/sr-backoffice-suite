@@ -5,11 +5,16 @@ SR BackOffice Suite — Pestaña 03: Facturas de Proveedores (PDFs, Índice y Pe
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any, Callable, Dict
 
 from sr_backoffice.core.config_negocio import get_erp_config
 from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.module_flow import (
+    render_bloque_entradas,
+    render_bloque_resultados,
+)
 from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
 from sr_backoffice.gui.scanners import resolver_ruta_prov
 from sr_backoffice.services import cargar_modulo_servicio, ejecutar_servicio
@@ -34,6 +39,16 @@ def _obtener_comprobante_registro(reg: Dict[str, Any], erp_nombre: str) -> str:
     return ""
 
 
+def _contar_pdfs(carpeta: Path) -> int:
+    if not carpeta.exists() or not carpeta.is_dir():
+        return 0
+    return sum(
+        1
+        for f in carpeta.iterdir()
+        if f.is_file() and f.suffix.lower() == ".pdf" and not f.name.startswith("~$")
+    )
+
+
 def construir_tab_proveedores(
     state: Dict[str, Any],
     ejecutar_tarea: Callable[..., Any],
@@ -42,8 +57,10 @@ def construir_tab_proveedores(
     """Construye el panel de Facturas de Proveedores y marcado de pendientes ERP."""
     from nicegui import ui
 
-    _ = (state, log_console_ref)
+    _ = state
     erp_nombre = _nombre_erp()
+    dir_resultados = get_path("facturas_proveedores", "2_Resultados")
+
     cols_tabla_pend = [
         {"name": "proveedor", "label": "Proveedor", "field": "proveedor", "sortable": True, "align": "left"},
         {"name": "comprobante", "label": f"Comprobante {erp_nombre}", "field": "comprobante", "sortable": True, "align": "center"},
@@ -68,18 +85,63 @@ def construir_tab_proveedores(
             (
                 "Resultados",
                 "folder_special",
-                lambda: abrir_path_so(
-                    get_path("facturas_proveedores", "2_Resultados"), True, ui.notify
-                ),
+                lambda: abrir_path_so(dir_resultados, True, ui.notify),
             ),
             ("Archivo Prov.", "archive", lambda: abrir_ruta_prov("archivo_cronologico")),
         ],
     )
 
+    # ----------------------------------------------------
+    # BLOQUE 1: CHECKLIST DE BANDEJAS DE ENTRADA (PDFs)
+    # ----------------------------------------------------
+    @ui.refreshable
+    def checklist_proveedores() -> None:
+        bandejas = (
+            ("Andreani", "andreani"),
+            ("dLocal", "dlocal"),
+            ("LinkedStore", "linkedstore"),
+            ("Mercado Libre", "mercadolibre"),
+        )
+        slots = []
+        for lbl_p, slug_p in bandejas:
+            carpeta_p = get_path("facturas_proveedores", f"1_Entrada/{slug_p}")
+            n_pdfs = _contar_pdfs(carpeta_p)
+            slots.append(
+                {
+                    "label": f"Bandeja {lbl_p}",
+                    "destino_dir": carpeta_p,
+                    "detectado": f"{n_pdfs} PDF(s) en bandeja" if n_pdfs > 0 else "Sin PDFs pendientes",
+                    "cargado": n_pdfs > 0,
+                    "requerido": False,
+                    "prefijo_fijo": None,
+                    "extensiones": [".pdf"],
+                    "multiple": True,
+                    "btn_label": "+ Cargar PDFs",
+                    "descripcion": f"Arrastrá una o más facturas PDF de {lbl_p}. Se conserva el nombre original.",
+                }
+            )
+
+        render_bloque_entradas(
+            titulo="Bandejas de Entrada (PDFs)",
+            slots=slots,
+            on_refresh=checklist_proveedores.refresh,
+            badge_contexto="Carga múltiple .pdf",
+            log_console_ref=log_console_ref,
+            subtitulo="Cargá facturas PDF por proveedor directamente desde el navegador.",
+        )
+
+    checklist_proveedores()
+    log_console_ref.setdefault("on_task_complete", []).append(
+        lambda _res=None: checklist_proveedores.refresh()
+    )
+
+    # ----------------------------------------------------
+    # BLOQUE 2: EJECUTAR PROCESAMIENTO Y PENDIENTES ERP
+    # ----------------------------------------------------
     with section_card():
         with ui.row().classes("w-full items-center justify-between"):
             with ui.column().classes("gap-0.5"):
-                ui.label("Procesamiento de PDFs y Control de Pendientes").classes(
+                ui.label("2. Ejecutar Procesamiento y Control de Pendientes").classes(
                     "font-bold sr-heading text-sm"
                 )
                 ui.label(
@@ -298,22 +360,6 @@ def construir_tab_proveedores(
             on_click=confirmar_procesar_prov,
         ).props("color=primary no-caps").classes("w-full text-sm font-bold")
 
-        ui.label("Bandejas de Entrada por Proveedor").classes(
-            "text-[11px] font-bold uppercase tracking-wider sr-muted mt-1"
-        )
-        with ui.grid().classes("w-full grid-cols-2 md:grid-cols-4 gap-2"):
-            for lbl_p, clave_p in (
-                ("Andreani", "andreani"),
-                ("LinkedStore", "linkedstore"),
-                ("dLocal", "dlocal"),
-                ("Mercado Libre", "mercadolibre"),
-            ):
-                ui.button(
-                    lbl_p,
-                    icon="folder_open",
-                    on_click=lambda c=clave_p: abrir_ruta_prov(c),
-                ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
-
         ui.label("Reportes y Revisión").classes(
             "text-[11px] font-bold uppercase tracking-wider sr-muted mt-1"
         )
@@ -363,3 +409,14 @@ def construir_tab_proveedores(
                 icon="task_alt",
                 on_click=marcar_lote_cargado_prov,
             ).props("outline color=positive dense no-caps").classes("flex-1 text-xs font-semibold")
+
+    # ----------------------------------------------------
+    # BLOQUE 3: RESULTADOS RECIENTES
+    # ----------------------------------------------------
+    render_bloque_resultados(
+        carpetas=dir_resultados,
+        limite=5,
+        titulo="Resultados Recientes",
+        subtitulo="Últimos reportes generados (Lote Actual, Índice y Pendientes ERP).",
+        log_console_ref=log_console_ref,
+    )

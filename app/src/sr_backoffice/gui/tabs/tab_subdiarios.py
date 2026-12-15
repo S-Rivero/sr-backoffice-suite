@@ -4,14 +4,57 @@ SR BackOffice Suite — Pestaña 04: Subdiarios IVA (Mix por tarea: ARCA vs ERP 
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional, Sequence
 
 from sr_backoffice.core.config_negocio import get_erp_config
 from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.module_flow import (
+    render_bloque_entradas,
+    render_bloque_resultados,
+)
 from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
 from sr_backoffice.gui.state import OPCIONES_ANIO, OPCIONES_MES
 from sr_backoffice.services import ejecutar_servicio
+
+
+def _buscar_insumo_subdiario(
+    carpeta: Path,
+    mes: str,
+    anio: str,
+    palabras_clave: Sequence[str],
+) -> Optional[Path]:
+    """Detecta el archivo más reciente en `carpeta` que coincida con período y tipo."""
+    if not carpeta.exists() or not carpeta.is_dir():
+        return None
+    mes_z = str(mes).zfill(2)
+    anio_s = str(anio)
+    tokens_periodo = (
+        f"{anio_s}-{mes_z}",
+        f"{anio_s}_{mes_z}",
+        f"{mes_z}-{anio_s}",
+        f"{mes_z}_{anio_s}",
+        f"{anio_s}{mes_z}",
+        f"{mes_z}{anio_s}",
+    )
+    candidatos = []
+    for f in carpeta.iterdir():
+        if not f.is_file() or f.name.startswith("~$") or f.name.startswith("."):
+            continue
+        nom_low = f.name.lower()
+        if not any(tok in nom_low for tok in tokens_periodo):
+            continue
+        if palabras_clave and not any(kw in nom_low for kw in palabras_clave):
+            continue
+        try:
+            candidatos.append((f.stat().st_mtime, f))
+        except Exception:
+            candidatos.append((0.0, f))
+    if not candidatos:
+        return None
+    candidatos.sort(key=lambda item: item[0], reverse=True)
+    return candidatos[0][1]
 
 
 def construir_tab_subdiarios(
@@ -27,6 +70,10 @@ def construir_tab_subdiarios(
     from nicegui import ui
 
     erp_nombre = str(get_erp_config().get("nombre") or "ERP").strip() or "ERP"
+    dir_erp = get_path("subdiarios_iva", "1_Entrada/erp")
+    dir_arca = get_path("subdiarios_iva", "1_Entrada/arca")
+    dir_res_compras = get_path("subdiarios_iva", "2_Resultados/compras")
+    dir_res_ventas = get_path("subdiarios_iva", "2_Resultados/ventas")
 
     hdr_refs = page_header(
         emoji="⚖️",
@@ -73,10 +120,82 @@ def construir_tab_subdiarios(
         # SUB-TAB 1: CONCILIAR ARCA vs ERP (TOGGLE COMPRAS / VENTAS)
         # ----------------------------------------------------
         with ui.tab_panel(sub_arca).classes("p-0 gap-4"):
+            # BLOQUE 1: CHECKLIST VIVO DE ENTRADAS
+            @ui.refreshable
+            def checklist_subdiarios() -> None:
+                mes = str(state["mes"]).zfill(2)
+                anio = str(state["anio"])
+                per_iso = f"{anio}-{mes}"
+                es_compras = state.get("sub_arca_tipo", "compras") == "compras"
+
+                slots = [
+                    {
+                        "label": f"Subdiario Compras ({erp_nombre})",
+                        "destino_dir": dir_erp,
+                        "detectado": _buscar_insumo_subdiario(
+                            dir_erp, mes, anio, ("compra",)
+                        ),
+                        "requerido": es_compras,
+                        "prefijo_fijo": f"{erp_nombre}_Compras_{per_iso}",
+                        "extensiones": [".xls", ".xlsx", ".csv"],
+                        "descripcion": f"Libro IVA Compras exportado desde {erp_nombre} para {mes}/{anio}.",
+                    },
+                    {
+                        "label": "Comprobantes Recibidos (ARCA)",
+                        "destino_dir": dir_arca,
+                        "detectado": _buscar_insumo_subdiario(
+                            dir_arca, mes, anio, ("compra", "recibid")
+                        ),
+                        "requerido": es_compras,
+                        "prefijo_fijo": f"ARCA_Compras_{per_iso}",
+                        "extensiones": [".csv", ".xlsx", ".xls"],
+                        "descripcion": f"Mis Comprobantes Recibidos de ARCA para {mes}/{anio}.",
+                    },
+                    {
+                        "label": f"Subdiario Ventas ({erp_nombre})",
+                        "destino_dir": dir_erp,
+                        "detectado": _buscar_insumo_subdiario(
+                            dir_erp, mes, anio, ("venta",)
+                        ),
+                        "requerido": not es_compras,
+                        "prefijo_fijo": f"{erp_nombre}_Ventas_{per_iso}",
+                        "extensiones": [".xls", ".xlsx", ".csv"],
+                        "descripcion": f"Libro IVA Ventas exportado desde {erp_nombre} para {mes}/{anio}.",
+                    },
+                    {
+                        "label": "Comprobantes Emitidos (ARCA)",
+                        "destino_dir": dir_arca,
+                        "detectado": _buscar_insumo_subdiario(
+                            dir_arca, mes, anio, ("venta", "emitid")
+                        ),
+                        "requerido": not es_compras,
+                        "prefijo_fijo": f"ARCA_Ventas_{per_iso}",
+                        "extensiones": [".csv", ".xlsx", ".xls"],
+                        "descripcion": f"Mis Comprobantes Emitidos de ARCA para {mes}/{anio}.",
+                    },
+                ]
+                render_bloque_entradas(
+                    titulo="Archivos de Entrada",
+                    slots=slots,
+                    on_refresh=checklist_subdiarios.refresh,
+                    badge_contexto=f"Período {mes}/{anio}",
+                    log_console_ref=log_console_ref,
+                    subtitulo=(
+                        f"Cargá los subdiarios de {erp_nombre} y ARCA con prefijo protegido "
+                        f"para el período {mes}/{anio}."
+                    ),
+                )
+
+            checklist_subdiarios()
+            log_console_ref.setdefault("on_periodo_change", []).append(
+                lambda _m, _a: checklist_subdiarios.refresh()
+            )
+
+            # BLOQUE 2: EJECUTAR CONCILIACIÓN
             with section_card():
                 with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
                     with ui.column().classes("gap-0.5"):
-                        ui.label(f"⚖️ Conciliación Fiscal ARCA vs. {erp_nombre}").classes(
+                        ui.label(f"2. Ejecutar Conciliación ARCA vs. {erp_nombre}").classes(
                             "font-bold sr-heading text-sm"
                         )
                         ui.label().bind_text_from(
@@ -91,13 +210,17 @@ def construir_tab_subdiarios(
                     ui.icon("balance", size="26px", color="primary")
 
                 # Toggle Compras ↔ Ventas (contenedor con alto contraste Dark/Light)
+                def _on_tipo_change(e: Any) -> None:
+                    state.update({"sub_arca_tipo": e.value})
+                    checklist_subdiarios.refresh()
+
                 with ui.row().classes("w-full items-center gap-3 flex-wrap"):
                     ui.label("Tipo de Subdiario:").classes("text-xs font-semibold sr-muted")
                     with ui.row().classes("sr-toggle-wrap items-center gap-0"):
                         ui.toggle(
                             {"compras": "🛍️ Compras", "ventas": "📈 Ventas"},
                             value=state["sub_arca_tipo"],
-                            on_change=lambda e: state.update({"sub_arca_tipo": e.value}),
+                            on_change=_on_tipo_change,
                         ).props(
                             "no-caps dense unelevated toggle-color=primary toggle-text-color=white"
                         ).classes("text-xs font-bold")
@@ -233,44 +356,14 @@ def construir_tab_subdiarios(
                     state, "sub_arca_tipo", backward=lambda t: t == "ventas"
                 )
 
-                # --- ACCESOS ESPECÍFICOS DE SUBCARPETAS ---
-                with ui.row().classes("w-full gap-2 mt-1 flex-wrap"):
-                    ui.button(
-                        f"Entrada {erp_nombre}",
-                        icon="folder",
-                        on_click=lambda: abrir_path_so(
-                            get_path("subdiarios_iva", "1_Entrada/erp"), True, ui.notify
-                        ),
-                    ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
-                    ui.button(
-                        "Entrada ARCA",
-                        icon="folder",
-                        on_click=lambda: abrir_path_so(
-                            get_path("subdiarios_iva", "1_Entrada/arca"), True, ui.notify
-                        ),
-                    ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
-
-                    btn_res_compras = ui.button(
-                        "Resultados Compras",
-                        icon="folder_special",
-                        on_click=lambda: abrir_path_so(
-                            get_path("subdiarios_iva", "2_Resultados/compras"), True, ui.notify
-                        ),
-                    ).props("outline color=secondary dense no-caps").classes("text-xs")
-                    btn_res_compras.bind_visibility_from(
-                        state, "sub_arca_tipo", backward=lambda t: t == "compras"
-                    )
-
-                    btn_res_ventas = ui.button(
-                        "Resultados Ventas",
-                        icon="folder_special",
-                        on_click=lambda: abrir_path_so(
-                            get_path("subdiarios_iva", "2_Resultados/ventas"), True, ui.notify
-                        ),
-                    ).props("outline color=secondary dense no-caps").classes("text-xs")
-                    btn_res_ventas.bind_visibility_from(
-                        state, "sub_arca_tipo", backward=lambda t: t == "ventas"
-                    )
+            # BLOQUE 3: RESULTADOS RECIENTES
+            render_bloque_resultados(
+                carpetas=[dir_res_compras, dir_res_ventas],
+                limite=5,
+                titulo="Resultados Recientes",
+                subtitulo="Últimos reportes generados en Compras y Ventas.",
+                log_console_ref=log_console_ref,
+            )
 
         # ----------------------------------------------------
         # SUB-TAB 2: CORRELATIVIDAD DE VENTAS
@@ -349,14 +442,10 @@ def construir_tab_subdiarios(
                     ui.button(
                         f"Entrada {erp_nombre}",
                         icon="folder",
-                        on_click=lambda: abrir_path_so(
-                            get_path("subdiarios_iva", "1_Entrada/erp"), True, ui.notify
-                        ),
+                        on_click=lambda: abrir_path_so(dir_erp, True, ui.notify),
                     ).props("outline dense no-caps").classes("text-xs sr-border sr-text")
                     ui.button(
                         "Resultados Ventas",
                         icon="folder_special",
-                        on_click=lambda: abrir_path_so(
-                            get_path("subdiarios_iva", "2_Resultados/ventas"), True, ui.notify
-                        ),
+                        on_click=lambda: abrir_path_so(dir_res_ventas, True, ui.notify),
                     ).props("outline color=secondary dense no-caps").classes("text-xs")

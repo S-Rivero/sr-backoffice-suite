@@ -9,7 +9,7 @@
     "conciliacion_bancaria": {
       "id": "01",
       "nombre": "Conciliacion_Bancaria",
-      "orden_gui": 1,
+      "orden_gui": 2,
       "tab_gui": "Bancos",
       "titulo_gui": "Conciliación Bancaria",
       "icono_gui": "account_balance",
@@ -27,7 +27,7 @@
     "conciliaciones_mp": {
       "id": "02",
       "nombre": "Conciliaciones_MP",
-      "orden_gui": 2,
+      "orden_gui": 3,
       "tab_gui": "Conciliaciones MP",
       "titulo_gui": "Conciliaciones MP, Tiendas y Envíos",
       "icono_gui": "account_balance_wallet",
@@ -51,7 +51,7 @@
     "facturas_proveedores": {
       "id": "03",
       "nombre": "Facturas_Proveedores",
-      "orden_gui": 3,
+      "orden_gui": 1,
       "tab_gui": "Proveedores",
       "titulo_gui": "Facturas de Proveedores",
       "icono_gui": "receipt_long",

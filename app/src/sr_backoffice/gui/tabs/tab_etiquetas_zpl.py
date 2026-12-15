@@ -9,6 +9,10 @@ from typing import Any, Callable, Dict
 
 from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.module_flow import (
+    render_bloque_entradas,
+    render_bloque_resultados,
+)
 from sr_backoffice.gui.components.ui_kit import empty_state, page_header, section_card
 from sr_backoffice.services import cargar_modulo_servicio, ejecutar_servicio
 
@@ -21,7 +25,8 @@ def construir_tab_etiquetas_zpl(
     """Construye el panel del Conversor de Etiquetas ZPL (2 → 3 columnas 29x20mm)."""
     from nicegui import ui
 
-    _ = log_console_ref
+    dir_entrada = get_path("etiquetas_zpl", "1_Entrada")
+    dir_resultados = get_path("etiquetas_zpl", "2_Resultados")
 
     page_header(
         emoji="📦",
@@ -35,30 +40,79 @@ def construir_tab_etiquetas_zpl(
             (
                 "Entrada ZPL",
                 "folder_open",
-                lambda: abrir_path_so(
-                    get_path("etiquetas_zpl", "1_Entrada"), True, ui.notify
-                ),
+                lambda: abrir_path_so(dir_entrada, True, ui.notify),
             ),
             (
                 "Resultados ZPL",
                 "folder_special",
-                lambda: abrir_path_so(
-                    get_path("etiquetas_zpl", "2_Resultados"), True, ui.notify
-                ),
+                lambda: abrir_path_so(dir_resultados, True, ui.notify),
             ),
         ],
     )
 
+    mod_etiq = cargar_modulo_servicio("sr_backoffice.etiquetas_zpl.formateador_zpl")
+    sel_etiq_ref: Dict[str, Any] = {"widget": None}
+
+    def refrescar_etiquetas() -> None:
+        nuevos = mod_etiq.buscar_archivos_etiquetas_entrada()
+        opc_n = {str(f): f.name for f in nuevos} if nuevos else {}
+        sel_w = sel_etiq_ref.get("widget")
+        if sel_w is not None:
+            sel_w.options = opc_n
+            if state.get("etiqueta_sel") not in opc_n:
+                sel_w.value = str(nuevos[0]) if nuevos else None
+                state["etiqueta_sel"] = sel_w.value
+            sel_w.update()
+        checklist_zpl.refresh()
+
+    # ----------------------------------------------------
+    # BLOQUE 1: ARCHIVO ZPL DE ENTRADA
+    # ----------------------------------------------------
+    @ui.refreshable
+    def checklist_zpl() -> None:
+        archivos = mod_etiq.buscar_archivos_etiquetas_entrada()
+        ultimo = archivos[0] if archivos else None
+        slots = [
+            {
+                "label": "Archivo ZPL de entrada (.txt / .zpl)",
+                "destino_dir": dir_entrada,
+                "detectado": (
+                    f"{ultimo.name} (+{len(archivos) - 1} más)"
+                    if ultimo and len(archivos) > 1
+                    else ultimo
+                ),
+                "cargado": bool(archivos),
+                "requerido": True,
+                "prefijo_fijo": None,
+                "extensiones": [".txt", ".zpl"],
+                "multiple": True,
+                "btn_label": "+ Cargar ZPL",
+                "descripcion": "Arrastrá uno o más archivos ZPL descargados de Mercado Libre Full.",
+            }
+        ]
+        render_bloque_entradas(
+            titulo="Archivos de Entrada",
+            slots=slots,
+            on_refresh=refrescar_etiquetas,
+            badge_contexto=f"{len(archivos)} archivo(s) disponible(s)",
+            log_console_ref=log_console_ref,
+            subtitulo="Al subir un archivo nuevo se actualiza automáticamente el selector.",
+        )
+
+    checklist_zpl()
+
+    # ----------------------------------------------------
+    # BLOQUE 2: SELECTOR, VISTA PREVIA PNG Y EJECUCIÓN
+    # ----------------------------------------------------
     with section_card():
         with ui.column().classes("gap-0.5"):
-            ui.label("🏷️ Formatear ZPL a 3 Columnas (29x20mm)").classes(
+            ui.label("2. Formatear ZPL a 3 Columnas (29x20mm)").classes(
                 "font-bold sr-heading text-sm"
             )
             ui.label(
                 "Seleccioná un archivo ZPL de la carpeta de entrada para formatear y previsualizar."
             ).classes("text-xs sr-muted")
 
-        mod_etiq = cargar_modulo_servicio("sr_backoffice.etiquetas_zpl.formateador_zpl")
         files_etiq = mod_etiq.buscar_archivos_etiquetas_entrada()
         opc_etiq = {str(f): f.name for f in files_etiq} if files_etiq else {}
         if files_etiq and not state.get("etiqueta_sel"):
@@ -71,15 +125,7 @@ def construir_tab_etiquetas_zpl(
                 value=state.get("etiqueta_sel"),
                 on_change=lambda e: state.update({"etiqueta_sel": e.value}),
             ).props("dense options-dense outlined").classes("flex-1 text-xs")
-
-            def refrescar_etiquetas() -> None:
-                nuevos = mod_etiq.buscar_archivos_etiquetas_entrada()
-                opc_n = {str(f): f.name for f in nuevos} if nuevos else {}
-                sel_etiq.options = opc_n
-                if state.get("etiqueta_sel") not in opc_n:
-                    sel_etiq.value = str(nuevos[0]) if nuevos else None
-                    state["etiqueta_sel"] = sel_etiq.value
-                sel_etiq.update()
+            sel_etiq_ref["widget"] = sel_etiq
 
             ui.button(icon="refresh", on_click=refrescar_etiquetas).props(
                 "outline dense"
@@ -91,7 +137,7 @@ def construir_tab_etiquetas_zpl(
                 icono="qr_code_2",
                 titulo="Vista Previa de la Etiqueta Formateada",
                 descripcion=(
-                    "Cargá un archivo .txt/.zpl en 1_Entrada y ejecutá el formateo para "
+                    "Cargá un archivo .txt/.zpl arriba y ejecutá el formateo para "
                     "previsualizar la etiqueta térmica renderizada aquí."
                 ),
             )
@@ -121,3 +167,14 @@ def construir_tab_etiquetas_zpl(
             icon="play_arrow",
             on_click=lambda: ejecutar_tarea("Formatear Etiquetas ML", run_formatear_etiquetas),
         ).props("color=primary no-caps").classes("w-full mt-1 text-sm font-bold")
+
+    # ----------------------------------------------------
+    # BLOQUE 3: RESULTADOS RECIENTES
+    # ----------------------------------------------------
+    render_bloque_resultados(
+        carpetas=dir_resultados,
+        limite=5,
+        titulo="Resultados Recientes",
+        subtitulo="Últimos archivos ZPL formateados generados en 2_Resultados/.",
+        log_console_ref=log_console_ref,
+    )

@@ -431,7 +431,7 @@ def ejecutar_extraccion_dlocal(periodo=None, modo="todos") -> dict:
     print(f"       EXTRACTOR DE FACTURAS DLOCAL - CARGA EN {erp_nombre.upper()}")
     print("=" * 65)
 
-    dir_dl = get_path("facturas_proveedores", "dlocal")
+    dir_dl = get_path("facturas_proveedores", "1_Entrada/dlocal")
     if not dir_dl.exists():
         print(f"[ERROR CRÍTICO] La carpeta de Facturas DLocal no existe:\n  {dir_dl}")
         return {"status": "error", "mensaje": "Carpeta origen inexistente"}
@@ -503,7 +503,7 @@ def ejecutar_extraccion_dlocal(periodo=None, modo="todos") -> dict:
 
     facturas_unicas.sort(key=lambda x: (x["Periodo"], x["Fecha"], x["NroComp"]))
 
-    path_salida = get_path("facturas_proveedores", "Resumen_Facturas_DLocal.xlsx")
+    path_salida = get_path("facturas_proveedores", "2_Resultados/Resumen_Facturas_DLocal.xlsx")
     crear_excel_resumen_dlocal(facturas_unicas, duplicados_omitidos, str(path_salida))
 
     tot_neto = sum(f["NetoGravado"] for f in facturas_unicas)
