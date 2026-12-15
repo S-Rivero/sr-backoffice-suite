@@ -37,6 +37,7 @@ Suite modular de automatización administrativa y financiera (*Operaciones, Fina
 ```text
 sr-backoffice-suite/
 ├── Iniciar_App.bat                      # Lanzador mínimo de escritorio (Windows, ASCII + CRLF)
+├── Instalar_Entorno.bat                 # Instalador 1-clic de entorno aislado `.venv` + `uv` (Windows, ASCII + CRLF)
 ├── .env.example                         # Plantilla de variables de entorno locales (`SR_DATA_DIR`)
 ├── app/
 │   ├── pyproject.toml                   # Paquete Python estándar (`sr-backoffice-suite`, src layout)
@@ -95,6 +96,23 @@ Copiar [`app/config/negocio.example.json`](app/config/negocio.example.json) a `a
 
 ## Instalación, CLI Unificada y Pruebas
 
+### Instalación rápida en Windows (1 clic, sin permisos de administrador)
+
+Ejecutar `Instalar_Entorno.bat` desde la raíz del repositorio y elegir una de las 2 ubicaciones para el entorno aislado `.venv`:
+
+- **Opción `[1]` — Disco local `C:\` (`%LOCALAPPDATA%\sr-backoffice-suite\.venv`, recomendada):** ideal cuando el repositorio vive en una unidad de red compartida; evita ejecutar Python a través de la red y previene colisiones entre distintas PCs.
+- **Opción `[2]` — Dentro de la carpeta del proyecto (`.\.venv`):** alternativa autocontenida cuando el repositorio vive en disco local.
+
+El instalador detecta automáticamente `uv` (en `PATH` o en `%LOCALAPPDATA%\sr-backoffice-suite\tools\uv.exe`) y, si no está instalado, ofrece descargarlo en modo portable sin permisos de administrador para aprovisionar Python 3.12 y las dependencias automáticamente (`uv venv --python 3.12` + `uv pip install -e ./app`). Como alternativa, incluye fallback estándar a `python -m venv` / `py -3 -m venv` + `pip install -e ./app`.
+
+Al iniciar con `Iniciar_App.bat`, `app/scripts/_init_env.bat` detecta Python en este orden de prioridad:
+1. `%LOCALAPPDATA%\sr-backoffice-suite\.venv\Scripts\python.exe`
+2. `%DIR_SUITE%\.venv\Scripts\python.exe`
+3. Python del sistema (`python` en `PATH` o `py -3`)
+4. `..\000_Python_Portable\python.exe`
+
+### Instalación manual y comandos desde terminal
+
 Ejecutar los comandos desde la raíz del repositorio:
 
 ```powershell
@@ -104,7 +122,7 @@ python -m pip install --no-deps -e ./app
 # Diagnóstico determinista de la GUI (imports 31/31, rutas y escaneadores sin levantar servidor)
 python -m sr_backoffice gui --check
 
-# Suite completa de tests automatizados (79 tests en tmp_path, 7/7 DEMO $0.00 y 0 leaks)
+# Suite completa de tests automatizados (en tmp_path, 7/7 DEMO $0.00 y 0 leaks)
 python -m pytest app/tests -v
 
 # Inspeccionar rutas efectivas resueltas en caliente

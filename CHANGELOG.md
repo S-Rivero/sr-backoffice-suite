@@ -8,6 +8,15 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ## [Unreleased]
 
+### Added
+- **Instalador 1-clic de entorno aislado (`Instalar_Entorno.bat`):** script Windows en ASCII puro + CRLF sin permisos de administrador con menú de 2 opciones (`[1]` `%LOCALAPPDATA%\sr-backoffice-suite\.venv` en disco local `C:\` recomendado para repositorios en unidad de red, `[2]` `.venv` dentro de la carpeta del proyecto), soporte `uv` con descarga portable opcional en `%LOCALAPPDATA%\sr-backoffice-suite\tools\uv.exe` (`uv venv --python 3.12` + `uv pip install -e ./app`), fallback estándar a `python -m venv` / `py -3 -m venv` + `pip install -e ./app` y verificación final `sr_backoffice gui --check`.
+- **Tests de entorno batch y dependencias (`app/tests/test_entorno_bat.py`):** validación automatizada de ASCII puro + CRLF en los 3 scripts `.bat`, orden estricto de 4 niveles en `_init_env.bat`, menú de 2 opciones + `uv`/fallback en `Instalar_Entorno.bat`, regla `.venv/` en `.gitignore` y auditoría AST de dependencias reales en `app/pyproject.toml`.
+
+### Changed
+- **Prioridad de 4 niveles en `app/scripts/_init_env.bat`:** búsqueda estricta en orden `%LOCALAPPDATA%\sr-backoffice-suite\.venv` → `%DIR_SUITE%\.venv` → Python del sistema (`python` / `py -3` resolviendo ejecutable real) → `000_Python_Portable`, con mensaje de error guiado hacia `Instalar_Entorno.bat`.
+- **Auditoría de dependencias y versión en `app/pyproject.toml`:** alineación de `version` a `"0.2.1"` e incorporación explícita de `numpy` y `Pillow` junto a las dependencias declaradas (`pandas`, `openpyxl`, `xlrd`, `python-calamine`, `pypdf`, `pdfplumber`, `nicegui`, `pywebview`).
+- **Documentación (`AGENTS.md`, `README.md`):** actualización de §3.4 Scripts Batch y guía de instalación en Windows con `Instalar_Entorno.bat`.
+
 ---
 
 ## [0.2.1] - 2026-12-15
