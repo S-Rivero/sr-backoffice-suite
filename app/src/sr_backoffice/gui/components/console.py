@@ -145,6 +145,11 @@ def crear_ejecutor_tareas(
                 spinner_w.classes(add="hidden")
             if progress_w is not None:
                 progress_w.classes(add="hidden")
+            for cb in list(log_console_ref.setdefault("on_task_complete", [])):
+                try:
+                    cb(res if "res" in locals() else None)
+                except Exception:
+                    pass
 
     return ejecutar_tarea
 

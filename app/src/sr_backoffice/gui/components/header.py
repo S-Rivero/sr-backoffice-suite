@@ -64,7 +64,7 @@ def construir_cabecera(
         with ui.element("div").classes(
             "w-full grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] items-center gap-2"
         ):
-            # Zona Izquierda: botón hamburguesa + branding + 2 badges separados (v0.2.0 y ERP)
+            # Zona Izquierda: botón hamburguesa + branding + 2 badges separados (v0.2.1 y ERP)
             with ui.row().classes("items-center gap-2.5 justify-start min-w-0"):
                 if drawer is not None:
                     ui.button(

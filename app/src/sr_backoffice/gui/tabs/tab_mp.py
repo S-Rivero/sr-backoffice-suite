@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict
 from sr_backoffice.core.paths import get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
+from sr_backoffice.gui.components.upload_modal import abrir_modal_carga
 from sr_backoffice.services import ejecutar_servicio
 
 
@@ -20,6 +21,28 @@ def construir_tab_mp(
     """Construye el panel de Conciliaciones MP (Tiendas, Billetera MP, Envíos, Visa Varios y Preparadores)."""
     from nicegui import ui
 
+    def _abrir_carga_rapida_mp() -> None:
+        subcarpetas_mp = {
+            "Reportes Mercado Pago (reportes_mp)": get_path("conciliaciones_mp", "1_Entrada/reportes_mp"),
+            "Pago Nube (pago_nube)": get_path("conciliaciones_mp", "1_Entrada/pago_nube"),
+            "PDFs Visa (pdfs_visa)": get_path("conciliaciones_mp", "1_Entrada/pdfs_visa"),
+            "Movimientos Carteras (movs_carteras)": get_path("conciliaciones_mp", "1_Entrada/movs_carteras"),
+            "Comprobantes Pendientes (comprobantes_pendientes)": get_path("conciliaciones_mp", "1_Entrada/comprobantes_pendientes"),
+            "Cancelados (cancelados)": get_path("conciliaciones_mp", "1_Entrada/cancelados"),
+            "Facturas A Tiendas (facturas_a_tiendas)": get_path("conciliaciones_mp", "1_Entrada/facturas_a_tiendas"),
+            "Facturas Externas (facturas_externas)": get_path("conciliaciones_mp", "1_Entrada/facturas_externas"),
+        }
+        abrir_modal_carga(
+            titulo="Cargar Insumos — Conciliaciones MP",
+            destino_dir=get_path("conciliaciones_mp", "1_Entrada/reportes_mp"),
+            prefijo_fijo=None,
+            extensiones=[".xlsx", ".xls", ".csv", ".pdf"],
+            multiple=True,
+            descripcion="Elegí la subcarpeta de 1_Entrada/ y arrastrá uno o más archivos.",
+            log_console_ref=log_console_ref,
+            selector_destino=subcarpetas_mp,
+        )
+
     hdr_refs = page_header(
         emoji="💳",
         titulo="Conciliaciones MP, Tiendas y Envíos",
@@ -29,6 +52,7 @@ def construir_tab_mp(
         ),
         periodo_badge=(f"Período Global: {state['mes']}/{state['anio']}", "primary"),
         folder_buttons=[
+            ("+ Cargar insumos", "upload_file", _abrir_carga_rapida_mp),
             (
                 "Entrada",
                 "folder_open",

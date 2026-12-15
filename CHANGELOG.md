@@ -10,6 +10,25 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ---
 
+## [0.2.1] - 2026-12-15
+
+Ingesta modal Drag & Drop con prefijo protegido, flujo estándar de 3 bloques (`1. Archivos de Entrada → 2. Ejecutar → 3. Resultados Recientes`) y fix real Win32 para abrir el Explorador en primer plano (`U2`).
+
+### Added
+- **Motor y modal Drag & Drop (`gui/components/upload_modal.py`):** funciones puras `sanitizar_comentario()`, `construir_nombre_destino()` y `guardar_bytes_ingesta()` (prefijo fijo inmutable `<prefijo_fijo>[_<comentario>].<ext>`, protección contra path traversal y política de duplicados `Reemplazar si existe` vs sufijo secuencial `_2`, `_3`), más componente `abrir_modal_carga()` compatible con NiceGUI 3.16+ (`UploadEventArguments.file` / `await e.file.read()`) (ver [DEC-009](docs/decisions/DEC-009-ingesta-modal-drag-drop-y-flujo-tres-bloques.md)).
+- **Componentes de Flujo 3 Bloques (`gui/components/module_flow.py`):** `render_bloque_entradas()` (checklist vivo con contador `X/Y requeridos cargados`, estado `✅ Cargado` / `⚠️ Falta` / `⚪ Opcional` y botón `+ Cargar` / `↻ Reemplazar`), `escanear_resultados_recientes()` y `render_bloque_resultados()` (últimos 5 archivos excluyendo `~$*` y `.gitkeep`, botones `Abrir` + `📁` y auto-refresco al finalizar tareas vía hook `on_task_complete` en `gui/components/console.py`).
+- **Tests unitarios de ingesta en `app/tests/test_gui_ingesta.py`:** 8 nuevas pruebas aisladas en `tmp_path` cubriendo sanitización, prefijo protegido, bloqueo de path traversal, política de duplicados `_2`/`_3`, escritura de bytes, escáner de resultados recientes y lectura de eventos `ui.upload` de NiceGUI 3.16+ (total: 79 pruebas automatizadas).
+
+### Changed
+- **Fix real Win32 Explorer Foreground (`gui/components/fs_actions.py`):** detección de ventana `CabinetWClass` en hilo daemon no bloqueante (puro `ctypes`) + `AttachThreadInput` + `ShowWindow` + pulso `SetWindowPos(HWND_TOPMOST → HWND_NOTOPMOST)` + `BringWindowToTop` + `SetForegroundWindow`, con fallback seguro en otros SO.
+- **Flujo estándar de 3 bloques en 5 módulos y carga rápida en Bancos/MP (`gui/tabs/*`, `gui/state.py`):**
+  - `Subdiarios IVA`, `Proveedores`, `Analytics E-Com`, `Precios Web` y `Etiquetas ZPL` adoptan la estructura completa `1. Archivos de Entrada → 2. Ejecutar → 3. Resultados Recientes`.
+  - `Bancos` incorpora botón `+ Cargar insumos` (selector ERP / Extracto / Resumen PDF con prefijo `AAAA_MM-...`) + `Resultados Recientes` debajo de la matriz.
+  - `Conciliaciones MP` incorpora botón rápido `+ Cargar insumos` en el header con selector de subcarpeta de `1_Entrada/`.
+  - Actualización del badge de versión visible en cabecera a `v0.2.1`.
+
+---
+
 ## [0.2.0] - 2026-12-11
 
 Rediseño visual y ergonómico integral de la interfaz gráfica NiceGUI (`U1` + pulidos `U1.1` + cierre `U1.2`): sidebar izquierda personalizable (por categorías o por orden personalizado) al 100% de alto con refresco en vivo, pestaña `Configuración & Rutas` en formato Master–Detail compacto (`ui.splitter`, panel derecho cerrado por defecto), consola plegable al pie del workspace colapsada por defecto, cabecera de 3 zonas con período centrado y 2 badges separados, sistema de diseño con 4 paletas persistibles en `entorno.local.json`, edición segura de rutas locales y assets visuales DEMO públicos (`0` leaks).
