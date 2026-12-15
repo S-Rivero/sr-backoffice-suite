@@ -421,7 +421,7 @@ def ejecutar_extraccion_andreani(mes=None, anio=None, modo="todos") -> dict:
     print(f"      EXTRACTOR DE FACTURAS ANDREANI - CARGA EN {erp_nombre.upper()}")
     print("=" * 65)
 
-    dir_andreani = get_path("facturas_proveedores", "andreani")
+    dir_andreani = get_path("facturas_proveedores", "1_Entrada/andreani")
     if not dir_andreani.exists():
         print(f"[ERROR CRÍTICO] La carpeta de Facturas Andreani no existe:\n  {dir_andreani}")
         return {"status": "error", "mensaje": "Carpeta origen inexistente"}
@@ -486,7 +486,7 @@ def ejecutar_extraccion_andreani(mes=None, anio=None, modo="todos") -> dict:
     todas_facturas.sort(key=lambda x: (x.get("Periodo", ""), x.get("Fecha", ""), x.get("NroComp", "")))
     todos_ops.sort(key=lambda x: (x.get("Periodo", ""), x.get("Fecha", ""), x.get("Comprobante", "")))
 
-    path_consolidado = get_path("facturas_proveedores", "Resumen_Facturas_Andreani.xlsx")
+    path_consolidado = get_path("facturas_proveedores", "2_Resultados/Resumen_Facturas_Andreani.xlsx")
     crear_excel_resumen(todas_facturas, todos_ops, str(path_consolidado))
 
     tot_neto_gral = sum(f.get("NetoGravado", 0.0) for f in todas_facturas)

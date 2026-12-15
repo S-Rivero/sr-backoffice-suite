@@ -161,6 +161,7 @@ def resolver_todas_las_rutas_gui() -> Dict[str, Path]:
             "cb_entrada_comafi": get_path("conciliacion_bancaria", "1_Entrada/comafi"),
             "cb_entrada_macro": get_path("conciliacion_bancaria", "1_Entrada/macro"),
             "cb_entrada_nacion": get_path("conciliacion_bancaria", "1_Entrada/nacion"),
+            "cb_entrada_santander": get_path("conciliacion_bancaria", "1_Entrada/santander"),
             "cb_resultados": get_path("conciliacion_bancaria", "2_Resultados"),
         })
 
