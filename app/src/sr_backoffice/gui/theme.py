@@ -8,6 +8,7 @@ mediante CSS Custom Properties (`--sr-*`), clases en `body` y `ui.dark_mode()`.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -483,24 +484,95 @@ def _ruta_entorno_local(config_dir: Optional[Path] = None) -> Path:
     return base / "entorno.local.json"
 
 
+def get_user_prefs_path(config_dir: Optional[Path] = None) -> Path:
+    """
+    Resuelve la ruta del archivo de preferencias de usuario (`user_prefs.json`):
+    1. Si `config_dir` se pasa explícitamente (tests): `config_dir / "user_prefs.json"`.
+    2. Si `SR_USER_PREFS_FILE` está definido: `Path(os.environ["SR_USER_PREFS_FILE"])`.
+    3. Si `LOCALAPPDATA` está definido: `%LOCALAPPDATA%/sr-backoffice-suite/user_prefs.json`.
+    4. Fallback multiplataforma: `DIR_CONFIG / "user_prefs.local.json"`.
+    """
+    if config_dir is not None:
+        return Path(config_dir) / "user_prefs.json"
+
+    env_override = os.environ.get("SR_USER_PREFS_FILE", "").strip()
+    if env_override:
+        return Path(env_override)
+
+    local_appdata = os.environ.get("LOCALAPPDATA", "").strip()
+    if local_appdata:
+        return Path(local_appdata) / "sr-backoffice-suite" / "user_prefs.json"
+
+    return DIR_CONFIG / "user_prefs.local.json"
+
+
+def _migrar_gui_prefs_desde_entorno_local(config_dir: Optional[Path] = None) -> bool:
+    """
+    Migración automática one-shot: si `user_prefs.json` aún no existe pero hay claves
+    `GUI_*` en `entorno.local.json`, las copia a `user_prefs.json` y las limpia de
+    `entorno.local.json` preservando el resto de las claves de proyecto.
+    """
+    ruta_prefs = get_user_prefs_path(config_dir)
+    if ruta_prefs.exists():
+        return False
+
+    ruta_entorno = _ruta_entorno_local(config_dir)
+    if not ruta_entorno.exists():
+        return False
+
+    try:
+        raw = json.loads(ruta_entorno.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return False
+
+        gui_prefs = {
+            k: v for k, v in raw.items() if isinstance(k, str) and k.startswith("GUI_")
+        }
+        if not gui_prefs:
+            return False
+
+        ruta_prefs.parent.mkdir(parents=True, exist_ok=True)
+        ruta_prefs.write_text(
+            json.dumps(gui_prefs, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+        entorno_limpio = {
+            k: v for k, v in raw.items() if not (isinstance(k, str) and k.startswith("GUI_"))
+        }
+        ruta_entorno.write_text(
+            json.dumps(entorno_limpio, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _leer_user_prefs(config_dir: Optional[Path] = None) -> Dict[str, Any]:
+    _migrar_gui_prefs_desde_entorno_local(config_dir=config_dir)
+    ruta = get_user_prefs_path(config_dir)
+    if not ruta.exists():
+        return {}
+    try:
+        raw = json.loads(ruta.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
 def cargar_preferencia_local(
     clave: str,
     default: Any = None,
     config_dir: Optional[Path] = None,
 ) -> Any:
     """
-    Lee una preferencia local desde `app/config/entorno.local.json`.
-    Tolera archivo inexistente, JSON inválido o errores de I/O retornando `default`.
+    Lee una preferencia de usuario desde `user_prefs.json` (con migración one-shot
+    desde `entorno.local.json` si aplica). Tolera errores de I/O retornando `default`.
     """
-    ruta = _ruta_entorno_local(config_dir)
-    if not ruta.exists():
-        return default
-    try:
-        data = json.loads(ruta.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and clave in data:
-            return data[clave]
-    except Exception:
-        return default
+    data = _leer_user_prefs(config_dir=config_dir)
+    if clave in data:
+        return data[clave]
     return default
 
 
@@ -510,10 +582,11 @@ def guardar_preferencia_local(
     config_dir: Optional[Path] = None,
 ) -> bool:
     """
-    Persiste `clave: valor` en `app/config/entorno.local.json` preservando el resto
-    de las claves existentes. Tolera errores de I/O sin romper la GUI.
+    Persiste `clave: valor` en `user_prefs.json` preservando el resto de las
+    preferencias del usuario. Tolera errores de I/O sin romper la GUI.
     """
-    ruta = _ruta_entorno_local(config_dir)
+    _migrar_gui_prefs_desde_entorno_local(config_dir=config_dir)
+    ruta = get_user_prefs_path(config_dir)
     try:
         ruta.parent.mkdir(parents=True, exist_ok=True)
         data: Dict[str, Any] = {}
@@ -581,13 +654,62 @@ def _sanear_asignacion_categorias(asig_raw: Any) -> Dict[str, str]:
     return limpio
 
 
+def _sanear_orden_modulos(orden_raw: Any) -> Dict[str, int]:
+    if not isinstance(orden_raw, dict):
+        return {}
+    limpio: Dict[str, int] = {}
+    for k, v in orden_raw.items():
+        if not isinstance(k, str) or isinstance(v, bool):
+            continue
+        slug = k.strip()
+        if not slug:
+            continue
+        try:
+            pos = int(v)
+        except (TypeError, ValueError):
+            continue
+        if pos >= 1:
+            limpio[slug] = pos
+    return limpio
+
+
+def calcular_nuevo_orden_modulos_usuario(
+    modulos_base: List[Dict[str, Any]],
+    slug_mover: str,
+    nuevo_orden: int,
+    orden_actual: Optional[Dict[str, int]] = None,
+) -> Dict[str, int]:
+    """
+    Reordena `slug_mover` a la posición visual `1..N` (insert & shift) devolviendo
+    un mapa `{slug: orden_int}` listo para persistir en `GUI_MODULOS_ORDEN` sin tocar `modulos.json`.
+    """
+    mapa_actual = _sanear_orden_modulos(orden_actual) if orden_actual else {}
+    ordenados = sorted(
+        modulos_base,
+        key=lambda m: (
+            mapa_actual.get(m["slug"], int(m.get("orden_gui", 999))),
+            int(m.get("orden_gui", 999)),
+            int(m.get("id_num", 999)),
+        ),
+    )
+    slugs = [m["slug"] for m in ordenados]
+    if slug_mover not in slugs:
+        return {s: idx for idx, s in enumerate(slugs, start=1)}
+
+    slugs.remove(slug_mover)
+    idx_dest = max(0, min(int(nuevo_orden) - 1, len(slugs)))
+    slugs.insert(idx_dest, slug_mover)
+    return {s: idx for idx, s in enumerate(slugs, start=1)}
+
+
 def cargar_config_sidebar(config_dir: Optional[Path] = None) -> Dict[str, Any]:
     """
-    Carga y sanea la configuración de la sidebar desde `entorno.local.json`:
+    Carga y sanea la configuración de la sidebar desde `user_prefs.json`:
     - `mode`: `"categorias"` | `"personalizado"` (default: `"categorias"`)
     - `show_ids`: bool (default: `False`)
     - `orden`: lista ordenada de categorías visibles
     - `asignacion`: mapa `{slug: categoria}`
+    - `modulos_orden`: mapa opcional `{slug: orden_int}` personal del usuario
     """
     mode_raw = cargar_preferencia_local(
         "GUI_SIDEBAR_MODE", DEFAULT_SIDEBAR_MODE, config_dir=config_dir
@@ -613,11 +735,16 @@ def cargar_config_sidebar(config_dir: Optional[Path] = None) -> Dict[str, Any]:
         orden_eff = list(DEFAULT_SIDEBAR_CATEGORIAS_ORDEN)
         asig_eff = dict(DEFAULT_SIDEBAR_ASIGNACION)
 
+    modulos_orden_eff = _sanear_orden_modulos(
+        cargar_preferencia_local("GUI_MODULOS_ORDEN", None, config_dir=config_dir)
+    )
+
     return {
         "mode": mode_eff,
         "show_ids": show_ids,
         "orden": orden_eff,
         "asignacion": asig_eff,
+        "modulos_orden": modulos_orden_eff,
     }
 
 
@@ -626,13 +753,15 @@ def guardar_config_sidebar(
     show_ids: Optional[bool] = None,
     orden: Optional[List[str]] = None,
     asignacion: Optional[Dict[str, str]] = None,
+    modulos_orden: Optional[Dict[str, int]] = None,
     config_dir: Optional[Path] = None,
 ) -> bool:
     """
-    Persiste la configuración de la sidebar en `app/config/entorno.local.json`
-    preservando el resto de las claves existentes (como `GUI_THEME` o rutas).
+    Persiste la configuración de la sidebar en `user_prefs.json` preservando el
+    resto de las preferencias del usuario (como `GUI_THEME`).
     """
-    ruta = _ruta_entorno_local(config_dir)
+    _migrar_gui_prefs_desde_entorno_local(config_dir=config_dir)
+    ruta = get_user_prefs_path(config_dir)
     try:
         ruta.parent.mkdir(parents=True, exist_ok=True)
         data: Dict[str, Any] = {}
@@ -670,6 +799,13 @@ def guardar_config_sidebar(
                 "asignacion": asig_eff,
             }
 
+        if modulos_orden is not None:
+            saneado = _sanear_orden_modulos(modulos_orden)
+            if saneado:
+                data["GUI_MODULOS_ORDEN"] = saneado
+            else:
+                data.pop("GUI_MODULOS_ORDEN", None)
+
         ruta.write_text(
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
@@ -681,10 +817,11 @@ def guardar_config_sidebar(
 
 def restaurar_categorias_sidebar(config_dir: Optional[Path] = None) -> bool:
     """
-    Elimina `GUI_SIDEBAR_CATEGORIAS` de `entorno.local.json` para restaurar las
-    categorías por defecto sin alterar `GUI_THEME` ni otras preferencias locales.
+    Elimina `GUI_SIDEBAR_CATEGORIAS` de `user_prefs.json` para restaurar las
+    categorías por defecto sin alterar `GUI_THEME` ni otras preferencias del usuario.
     """
-    ruta = _ruta_entorno_local(config_dir)
+    _migrar_gui_prefs_desde_entorno_local(config_dir=config_dir)
+    ruta = get_user_prefs_path(config_dir)
     if not ruta.exists():
         return False
     try:
@@ -701,8 +838,31 @@ def restaurar_categorias_sidebar(config_dir: Optional[Path] = None) -> bool:
         return False
 
 
+def restaurar_orden_modulos_usuario(config_dir: Optional[Path] = None) -> bool:
+    """
+    Elimina `GUI_MODULOS_ORDEN` de `user_prefs.json` para restaurar el orden visual
+    por defecto definido en `modulos.json` sin alterar otras preferencias del usuario.
+    """
+    _migrar_gui_prefs_desde_entorno_local(config_dir=config_dir)
+    ruta = get_user_prefs_path(config_dir)
+    if not ruta.exists():
+        return False
+    try:
+        raw = json.loads(ruta.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or "GUI_MODULOS_ORDEN" not in raw:
+            return False
+        raw.pop("GUI_MODULOS_ORDEN", None)
+        ruta.write_text(
+            json.dumps(raw, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        return True
+    except Exception:
+        return False
+
+
 def obtener_tema_inicial(config_dir: Optional[Path] = None) -> str:
-    """Obtiene el tema persistido en `entorno.local.json` con fallback a `carbon_emerald`."""
+    """Obtiene el tema persistido en `user_prefs.json` con fallback a `carbon_emerald`."""
     valor = cargar_preferencia_local("GUI_THEME", DEFAULT_THEME_KEY, config_dir=config_dir)
     if isinstance(valor, str) and valor in THEMES:
         return valor

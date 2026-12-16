@@ -138,21 +138,38 @@ def resolver_ruta_prov(clave: str) -> Tuple[Path, bool]:
     return mapa[clave]
 
 
-def resolver_todas_las_rutas_gui() -> Dict[str, Path]:
-    """Devuelve el inventario de rutas consumidas por la GUI según los módulos presentes en disco."""
+def resolver_rutas_externas_gui() -> Dict[str, Path]:
+    """
+    Devuelve las rutas externas configurables (`PROV_ARCHIVE_DIR`, `GOLDEN_MASTER_DIR`
+    y derivados como `prov_indice`) que pueden apuntar fuera de `datos/`.
+    """
     disponibles = modulos_destino_disponibles()
-    rutas: Dict[str, Path] = {
-        "datos_root": get_datos_root(),
-        "backups": get_datos_root() / "99_Backups",
-    }
+    externas: Dict[str, Path] = {}
     for clave_env, clave_out in (
         ("PROV_ARCHIVE_DIR", "prov_archive_dir"),
         ("GOLDEN_MASTER_DIR", "golden_master_dir"),
     ):
         try:
-            rutas[clave_out] = get_external_path(clave_env)
+            externas[clave_out] = get_external_path(clave_env)
         except KeyError:
             pass
+
+    if "facturas_proveedores" in disponibles:
+        try:
+            externas["prov_indice"] = resolver_ruta_prov("indice")[0]
+        except KeyError:
+            pass
+
+    return externas
+
+
+def resolver_rutas_internas_gui() -> Dict[str, Path]:
+    """Devuelve exclusivamente las rutas internas de la GUI que deben residir dentro de `datos/`."""
+    disponibles = modulos_destino_disponibles()
+    rutas: Dict[str, Path] = {
+        "datos_root": get_datos_root(),
+        "backups": get_datos_root() / "99_Backups",
+    }
 
     if "conciliacion_bancaria" in disponibles:
         rutas.update({
@@ -184,7 +201,6 @@ def resolver_todas_las_rutas_gui() -> Dict[str, Path]:
             "prov_mercadolibre": resolver_ruta_prov("mercadolibre")[0],
             "prov_duplicados": resolver_ruta_prov("_duplicados")[0],
             "prov_error_revision": resolver_ruta_prov("_error_revision")[0],
-            "prov_indice": resolver_ruta_prov("indice")[0],
             "prov_lote_actual": resolver_ruta_prov("lote_actual")[0],
             "prov_pendientes_erp": resolver_ruta_prov("pendientes_erp")[0],
         })
@@ -223,6 +239,13 @@ def resolver_todas_las_rutas_gui() -> Dict[str, Path]:
             "zpl_resultados": get_path("etiquetas_zpl", "2_Resultados"),
         })
 
+    return rutas
+
+
+def resolver_todas_las_rutas_gui() -> Dict[str, Path]:
+    """Devuelve el inventario completo de rutas consumidas por la GUI (internas + externas)."""
+    rutas = resolver_rutas_internas_gui()
+    rutas.update(resolver_rutas_externas_gui())
     return rutas
 
 
@@ -406,12 +429,12 @@ def ejecutar_diagnostico() -> int:
                 print(f"  [FAIL] {msg}")
     print(f"Resumen imports: {ok_modulos}/{total_modulos} módulos OK.")
 
-    # 3. Rutas resueltas dentro del sandbox `datos/`
-    print("\n--- [2/3] Validación de contención de rutas en sandbox ---")
+    # 3. Rutas internas (dentro del sandbox `datos/`) + rutas externas configurables
+    print("\n--- [2/3] Validación de rutas internas (sandbox) y externas configurables ---")
     datos_root = get_datos_root().resolve()
-    rutas = resolver_todas_las_rutas_gui()
+    rutas_internas = resolver_rutas_internas_gui()
     rutas_ok = 0
-    for clave, ruta in rutas.items():
+    for clave, ruta in rutas_internas.items():
         resuelta = ruta.resolve()
         try:
             resuelta.relative_to(datos_root)
@@ -419,12 +442,27 @@ def ejecutar_diagnostico() -> int:
         except ValueError:
             en_sandbox = False
         if not en_sandbox:
-            msg = f"Ruta fuera del sandbox ({clave}): {resuelta} (esperado bajo {datos_root})"
+            msg = f"Ruta interna fuera del sandbox ({clave}): {resuelta} (esperado bajo {datos_root})"
             errores.append(msg)
             print(f"  [FAIL] {msg}")
         else:
             rutas_ok += 1
-    print(f"Resumen rutas: {rutas_ok}/{len(rutas)} rutas contenidas en {datos_root}")
+    print(f"Resumen rutas internas: {rutas_ok}/{len(rutas_internas)} rutas contenidas en {datos_root}")
+
+    rutas_externas = resolver_rutas_externas_gui()
+    externas_ok = 0
+    for clave, ruta in rutas_externas.items():
+        try:
+            resuelta = ruta.resolve()
+            if not str(resuelta).strip():
+                raise ValueError("ruta vacía")
+            externas_ok += 1
+            print(f"  [OK]   Ruta externa ({clave}): {resuelta}")
+        except Exception as exc:
+            msg = f"Ruta externa inválida ({clave}): {ruta} ({exc})"
+            errores.append(msg)
+            print(f"  [FAIL] {msg}")
+    print(f"Resumen rutas externas configurables: {externas_ok}/{len(rutas_externas)} resolubles")
 
     # 4. Escaneadores dinámicos sobre módulos instalados en disco
     print("\n--- [3/3] Validación de escaneadores dinámicos sobre datos/ ---")

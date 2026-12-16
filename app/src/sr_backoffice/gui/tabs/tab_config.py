@@ -25,7 +25,6 @@ from sr_backoffice.core.paths import (
     listar_modulos,
     recargar_paths,
 )
-from sr_backoffice.core.sync_carpetas import mover_orden_gui
 from sr_backoffice.gui.components.config_dialogs import (
     abrir_dialogo_editar_entorno_local,
     abrir_dialogo_mover_modulo,
@@ -41,11 +40,14 @@ from sr_backoffice.gui.theme import (
     THEME_ORDER,
     THEMES,
     aplicar_tema,
+    calcular_nuevo_orden_modulos_usuario,
     cargar_config_sidebar,
+    get_user_prefs_path,
     guardar_config_sidebar,
     guardar_preferencia_local,
     obtener_tema,
     restaurar_categorias_sidebar,
+    restaurar_orden_modulos_usuario,
 )
 from sr_backoffice.services import ejecutar_servicio
 
@@ -74,15 +76,22 @@ _SECCIONES_CONFIG: List[Tuple[str, str, str, str]] = [
         "modulos",
         "🧩",
         "Módulos y Carpetas",
-        "Orden GUI (#1..#7), posición física (id) y renombrado seguro",
+        "Orden visual personal (GUI #1..#7) y carpetas físicas del proyecto (id / nombre)",
     ),
     (
         "rutas",
         "📁",
         "Rutas y Entorno Local",
-        "Overrides locales en entorno.local.json y sincronización de carpetas",
+        "Overrides del proyecto en app/config/entorno.local.json y sincronización de carpetas",
     ),
 ]
+
+_ALCANCE_SECCION: Dict[str, Tuple[str, str]] = {
+    "preferencias": ("Usuario (Local)", "info"),
+    "sidebar": ("Usuario (Local)", "info"),
+    "modulos": ("Usuario + Proyecto", "primary"),
+    "rutas": ("Proyecto (app/config/)", "warn"),
+}
 
 
 def esta_ocupado_runner(
@@ -225,31 +234,33 @@ def construir_tab_config(
             icon="refresh",
         )
 
-    def cambiar_orden_gui_modulo(slug: str, nuevo_orden: int, actual: int) -> None:
+    def cambiar_orden_gui_modulo(
+        slug: str,
+        nuevo_orden: int,
+        actual: int,
+        mods_base: List[Dict[str, Any]],
+    ) -> None:
         if nuevo_orden == actual:
             return
-        ocupado, tarea = verificar_disponible()
-        if ocupado:
-            ui.notify(
-                f"Operación bloqueada: hay una tarea en ejecución ({tarea}). Esperá a que finalice.",
-                type="warning",
-                icon="lock",
-            )
-            _refrescar_vistas()
-            return
         try:
-            mover_orden_gui(slug, nuevo_orden)
-            recargar_paths()
+            nuevo_mapa = calcular_nuevo_orden_modulos_usuario(
+                modulos_base=mods_base,
+                slug_mover=slug,
+                nuevo_orden=nuevo_orden,
+                orden_actual=state.get("sidebar_modulos_orden"),
+            )
+            state["sidebar_modulos_orden"] = nuevo_mapa
+            guardar_config_sidebar(modulos_orden=nuevo_mapa)
             _refrescar_sidebar_en_vivo()
             _refrescar_vistas()
             ui.notify(
-                f"Orden de navegación actualizado en vivo ({slug} → GUI #{nuevo_orden}).",
+                f"Orden visual personal actualizado ({slug} → GUI #{nuevo_orden}) en user_prefs.json.",
                 type="positive",
                 icon="tab",
                 duration=3500,
             )
         except Exception as exc:
-            ui.notify(f"No se pudo cambiar orden GUI: {exc}", type="negative")
+            ui.notify(f"No se pudo cambiar orden visual: {exc}", type="negative")
             _refrescar_vistas()
 
     def _toggle_seccion(key: str) -> None:
@@ -380,7 +391,7 @@ def construir_tab_config(
                 "text-xs font-bold sr-heading"
             )
             ui.label(
-                "Persistido localmente en app/config/entorno.local.json bajo GUI_THEME."
+                f"Persistido en preferencias de usuario ({get_user_prefs_path().name}) bajo GUI_THEME."
             ).classes("text-[11px] sr-muted")
 
             def _aplicar_tema_desde_config(t_key: str) -> None:
@@ -614,15 +625,64 @@ def construir_tab_config(
     def _render_editor_modulos(mods: List[Dict[str, Any]]) -> None:
         total_mods = len(mods)
         opciones_gui = {i: f"GUI #{i}" for i in range(1, total_mods + 1)}
+        orden_usuario = state.get("sidebar_modulos_orden")
+        orden_usuario_map: Dict[str, int] = (
+            dict(orden_usuario) if isinstance(orden_usuario, dict) else {}
+        )
 
-        ui.label(
-            "Ajustá el orden visual (GUI #1..#7), desplazá la posición física (id) o renombrá carpetas con vista previa segura."
-        ).classes("text-[11px] sr-muted")
+        # Calcular posición visual efectiva 1..N (respetando GUI_MODULOS_ORDEN si existe)
+        mods_por_visual = sorted(
+            mods,
+            key=lambda item: (
+                orden_usuario_map.get(item["slug"], int(item["orden_gui"])),
+                int(item["orden_gui"]),
+                int(item["id_num"]),
+            ),
+        )
+        pos_visual_por_slug = {
+            item["slug"]: idx for idx, item in enumerate(mods_por_visual, start=1)
+        }
+
+        with ui.column().classes("w-full sr-card-alt p-3 gap-1.5"):
+            with ui.row().classes("w-full items-center justify-between gap-2 flex-wrap"):
+                with ui.row().classes("items-center gap-1.5 flex-wrap"):
+                    status_badge(
+                        "GUI #1..#7 → Usuario (Local)",
+                        tone="info",
+                        extra_classes="text-[10px] py-0.5 px-2",
+                    )
+                    status_badge(
+                        "Mover / Renombrar → Proyecto (app/config/)",
+                        tone="warn",
+                        extra_classes="text-[10px] py-0.5 px-2",
+                    )
+                if orden_usuario_map:
+                    def _restaurar_orden_visual() -> None:
+                        restaurar_orden_modulos_usuario()
+                        state["sidebar_modulos_orden"] = {}
+                        _refrescar_sidebar_en_vivo()
+                        _refrescar_vistas()
+                        ui.notify(
+                            "Orden visual restaurado al orden por defecto de modulos.json.",
+                            type="info",
+                            icon="restore",
+                        )
+
+                    ui.button(
+                        "Restaurar orden visual",
+                        icon="restore",
+                        on_click=_restaurar_orden_visual,
+                    ).props("outline dense no-caps").classes("text-[11px] px-2 sr-border sr-muted")
+
+            ui.label(
+                "El selector GUI #1..#7 guarda tu orden visual personal en user_prefs.json (sin modificar modulos.json). "
+                "Mover ID y Renombrar modifican las carpetas físicas compartidas del proyecto."
+            ).classes("text-[11px] sr-muted")
 
         for m in mods:
             existe = m["ruta"].exists()
             deps = get_dependencias_modulo(m["slug"])
-            orden_gui_actual = int(m["orden_gui"])
+            orden_gui_actual = int(pos_visual_por_slug.get(m["slug"], int(m["orden_gui"])))
 
             with ui.row().classes(
                 "w-full items-center justify-between sr-card-alt px-3 py-2.5 gap-2 flex-wrap"
@@ -657,10 +717,12 @@ def construir_tab_config(
                         options=opciones_gui,
                         value=orden_gui_actual,
                     ).props("outlined dense options-dense").classes("w-24 text-[11px]")
-                    sel_gui.tooltip("Cambiar orden de navegación (actualiza sidebar en vivo)")
+                    sel_gui.tooltip(
+                        "Cambiar orden visual personal en user_prefs.json (no modifica modulos.json)"
+                    )
                     sel_gui.on_value_change(
-                        lambda e, s=m["slug"], act=orden_gui_actual: cambiar_orden_gui_modulo(
-                            s, int(e.value), act
+                        lambda e, s=m["slug"], act=orden_gui_actual, mb=mods: cambiar_orden_gui_modulo(
+                            s, int(e.value), act, mb
                         )
                     )
 
@@ -846,6 +908,12 @@ def construir_tab_config(
                         )
                         ui.label(desc).classes("text-[11px] sr-muted leading-snug")
                         with ui.row().classes("items-center flex-wrap gap-1.5 pt-0.5"):
+                            alcance_txt, alcance_tone = _ALCANCE_SECCION[key]
+                            status_badge(
+                                alcance_txt,
+                                tone=alcance_tone,
+                                extra_classes="text-[10px] py-0.5 px-2",
+                            )
                             status_badge(
                                 badge_txt,
                                 tone=badge_tone,
@@ -874,11 +942,18 @@ def construir_tab_config(
         _, emoji, titulo, desc = meta
 
         # Cabecera fija del panel inspector
+        alcance_txt, alcance_tone = _ALCANCE_SECCION[key_render]
         with ui.row().classes(
             "w-full items-start justify-between gap-2 px-4 pt-4 pb-3 border-b sr-border shrink-0"
         ):
             with ui.column().classes("gap-0.5 min-w-0 flex-1"):
-                ui.label(f"{emoji} {titulo}").classes("text-sm font-bold sr-heading")
+                with ui.row().classes("items-center gap-2 flex-wrap"):
+                    ui.label(f"{emoji} {titulo}").classes("text-sm font-bold sr-heading")
+                    status_badge(
+                        alcance_txt,
+                        tone=alcance_tone,
+                        extra_classes="text-[10px] py-0.5 px-2",
+                    )
                 ui.label(desc).classes("text-[11px] sr-muted")
             ui.button(
                 "Cerrar",

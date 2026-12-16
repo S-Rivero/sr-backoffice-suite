@@ -18,7 +18,7 @@ import pytest
 
 from datetime import datetime
 
-from sr_backoffice.core.paths import listar_modulos
+from sr_backoffice.core.paths import DIR_CONFIG, listar_modulos, recargar_paths
 from sr_backoffice.gui import app as gui_main
 from sr_backoffice.gui import gui_app, scanners
 from sr_backoffice.gui import state as gui_state
@@ -215,17 +215,21 @@ def test_gui_preferencias_locales_tema_y_sidebar_aislado(tmp_path: Path) -> None
     assert gui_theme.obtener_tema_inicial(config_dir=tmp_path) == "carbon_emerald"
     assert gui_theme.cargar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", False, config_dir=tmp_path) is False
 
-    # Pre-poblar una clave previa para validar preservación
+    # Pre-poblar una clave previa en entorno.local.json para validar separación de capas
     ent_local = tmp_path / "entorno.local.json"
     ent_local.write_text(json.dumps({"SR_DEMO_MODE": "1"}, indent=2), encoding="utf-8")
 
     assert gui_theme.guardar_preferencia_local("GUI_THEME", "obsidian_indigo", config_dir=tmp_path) is True
     assert gui_theme.guardar_preferencia_local("GUI_SIDEBAR_SHOW_IDS", True, config_dir=tmp_path) is True
 
-    raw = json.loads(ent_local.read_text(encoding="utf-8"))
-    assert raw["SR_DEMO_MODE"] == "1"
-    assert raw["GUI_THEME"] == "obsidian_indigo"
-    assert raw["GUI_SIDEBAR_SHOW_IDS"] is True
+    # Las claves GUI_* se guardan en user_prefs.json; entorno.local.json conserva SR_DEMO_MODE intacto
+    user_prefs = tmp_path / "user_prefs.json"
+    raw_prefs = json.loads(user_prefs.read_text(encoding="utf-8"))
+    raw_ent = json.loads(ent_local.read_text(encoding="utf-8"))
+    assert raw_ent["SR_DEMO_MODE"] == "1"
+    assert "GUI_THEME" not in raw_ent
+    assert raw_prefs["GUI_THEME"] == "obsidian_indigo"
+    assert raw_prefs["GUI_SIDEBAR_SHOW_IDS"] is True
 
     st = gui_state.crear_estado_inicial(config_dir=tmp_path)
     assert st["tema_activo"] == "obsidian_indigo"
@@ -339,9 +343,11 @@ def test_gui_sidebar_config_guardar_renombrar_y_restaurar(tmp_path: Path) -> Non
         is True
     )
 
-    raw = json.loads(ent_local.read_text(encoding="utf-8"))
+    raw = json.loads((tmp_path / "user_prefs.json").read_text(encoding="utf-8"))
+    raw_ent = json.loads(ent_local.read_text(encoding="utf-8"))
     assert raw["GUI_THEME"] == "obsidian_indigo"
-    assert raw["SR_DATA_DIR"] == "datos_custom"
+    assert raw_ent["SR_DATA_DIR"] == "datos_custom"
+    assert "GUI_THEME" not in raw_ent
     assert raw["GUI_SIDEBAR_MODE"] == "personalizado"
     assert raw["GUI_SIDEBAR_SHOW_IDS"] is True
     assert raw["GUI_SIDEBAR_CATEGORIAS"]["orden"] == orden_custom
@@ -372,10 +378,11 @@ def test_gui_sidebar_config_guardar_renombrar_y_restaurar(tmp_path: Path) -> Non
 
     # Restaurar categorías sin borrar GUI_THEME ni otras claves
     assert gui_theme.restaurar_categorias_sidebar(config_dir=tmp_path) is True
-    raw_after = json.loads(ent_local.read_text(encoding="utf-8"))
+    raw_after = json.loads((tmp_path / "user_prefs.json").read_text(encoding="utf-8"))
+    raw_ent_after = json.loads(ent_local.read_text(encoding="utf-8"))
     assert "GUI_SIDEBAR_CATEGORIAS" not in raw_after
     assert raw_after["GUI_THEME"] == "obsidian_indigo"
-    assert raw_after["SR_DATA_DIR"] == "datos_custom"
+    assert raw_ent_after["SR_DATA_DIR"] == "datos_custom"
 
     cfg_restaurado = gui_theme.cargar_config_sidebar(config_dir=tmp_path)
     assert cfg_restaurado["orden"] == ["Finanzas & Fiscal", "E-Commerce", "Operaciones"]
@@ -383,6 +390,171 @@ def test_gui_sidebar_config_guardar_renombrar_y_restaurar(tmp_path: Path) -> Non
 
     # Segunda restauración cuando ya no existe devuelve False
     assert gui_theme.restaurar_categorias_sidebar(config_dir=tmp_path) is False
+
+
+def test_gui_user_prefs_path_precedencia_aislada(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifica precedencia de `get_user_prefs_path()`: config_dir > SR_USER_PREFS_FILE > LOCALAPPDATA > fallback."""
+    # 1. config_dir explícito gana siempre
+    custom_env_file = tmp_path / "override" / "custom_prefs.json"
+    monkeypatch.setenv("SR_USER_PREFS_FILE", str(custom_env_file))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    assert gui_theme.get_user_prefs_path(config_dir=tmp_path) == tmp_path / "user_prefs.json"
+
+    # 2. SR_USER_PREFS_FILE cuando no se pasa config_dir
+    assert gui_theme.get_user_prefs_path() == custom_env_file
+
+    # 3. %LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json cuando no hay SR_USER_PREFS_FILE
+    monkeypatch.delenv("SR_USER_PREFS_FILE", raising=False)
+    assert (
+        gui_theme.get_user_prefs_path()
+        == tmp_path / "localappdata" / "sr-backoffice-suite" / "user_prefs.json"
+    )
+
+    # 4. Fallback multiplataforma a DIR_CONFIG / user_prefs.local.json sin LOCALAPPDATA
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(gui_theme, "DIR_CONFIG", tmp_path / "cfg_fallback")
+    assert (
+        gui_theme.get_user_prefs_path()
+        == tmp_path / "cfg_fallback" / "user_prefs.local.json"
+    )
+
+
+def test_gui_migracion_automatica_entorno_local_a_user_prefs(tmp_path: Path) -> None:
+    """Migra claves GUI_* de entorno.local.json -> user_prefs.json (one-shot) preservando claves de sistema."""
+    import json
+
+    ent_local = tmp_path / "entorno.local.json"
+    user_prefs = tmp_path / "user_prefs.json"
+    ent_local.write_text(
+        json.dumps(
+            {
+                "SR_DATA_DIR": "datos_proyecto",
+                "PROV_ARCHIVE_DIR": str(tmp_path / "externo_prov"),
+                "SR_DEMO_MODE": "0",
+                "GUI_THEME": "slate_violet",
+                "GUI_SIDEBAR_MODE": "personalizado",
+                "GUI_SIDEBAR_SHOW_IDS": True,
+                "GUI_SIDEBAR_CATEGORIAS": {
+                    "orden": ["Impuestos", "Ventas"],
+                    "asignacion": {"subdiarios_iva": "Impuestos"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    assert not user_prefs.exists()
+
+    # Primera lectura dispara migración transparente
+    tema = gui_theme.obtener_tema_inicial(config_dir=tmp_path)
+    assert tema == "slate_violet"
+    assert user_prefs.exists()
+
+    prefs_data = json.loads(user_prefs.read_text(encoding="utf-8"))
+    ent_data = json.loads(ent_local.read_text(encoding="utf-8"))
+
+    # Todas las claves GUI_* migraron a user_prefs.json
+    assert prefs_data["GUI_THEME"] == "slate_violet"
+    assert prefs_data["GUI_SIDEBAR_MODE"] == "personalizado"
+    assert prefs_data["GUI_SIDEBAR_SHOW_IDS"] is True
+    assert prefs_data["GUI_SIDEBAR_CATEGORIAS"]["orden"] == ["Impuestos", "Ventas"]
+
+    # entorno.local.json quedó limpio de GUI_* pero preservó todas las claves de proyecto
+    assert ent_data == {
+        "SR_DATA_DIR": "datos_proyecto",
+        "PROV_ARCHIVE_DIR": str(tmp_path / "externo_prov"),
+        "SR_DEMO_MODE": "0",
+    }
+
+    # One-shot: cambios posteriores en user_prefs.json no se pisan aunque reaparezca algo en entorno.local.json
+    assert gui_theme.guardar_preferencia_local("GUI_THEME", "daylight_slate", config_dir=tmp_path) is True
+    assert gui_theme.obtener_tema_inicial(config_dir=tmp_path) == "daylight_slate"
+
+
+def test_gui_modulos_orden_personal_sin_tocar_modulos_json(tmp_path: Path) -> None:
+    """GUI_MODULOS_ORDEN reordena la sidebar del usuario en user_prefs.json sin modificar modulos.json."""
+    import json
+
+    modulos_json_path = DIR_CONFIG / "modulos.json"
+    bytes_antes = modulos_json_path.read_bytes()
+
+    mods_gui = listar_modulos(orden="gui", solo_habilitados=True)
+    assert len(mods_gui) >= 2
+    ultimo_slug = mods_gui[-1]["slug"]
+
+    # Guardar tema previo para verificar preservación al restaurar orden
+    assert gui_theme.guardar_preferencia_local("GUI_THEME", "obsidian_indigo", config_dir=tmp_path) is True
+
+    nuevo_mapa = gui_theme.calcular_nuevo_orden_modulos_usuario(
+        modulos_base=mods_gui,
+        slug_mover=ultimo_slug,
+        nuevo_orden=1,
+    )
+    assert nuevo_mapa[ultimo_slug] == 1
+    assert gui_theme.guardar_config_sidebar(modulos_orden=nuevo_mapa, config_dir=tmp_path) is True
+
+    raw_prefs = json.loads((tmp_path / "user_prefs.json").read_text(encoding="utf-8"))
+    assert raw_prefs["GUI_MODULOS_ORDEN"] == nuevo_mapa
+
+    st = gui_state.crear_estado_inicial(config_dir=tmp_path)
+    assert st["sidebar_modulos_orden"] == nuevo_mapa
+
+    grupos_pers = gui_main._agrupar_modulos_sidebar(
+        mods_gui,
+        sidebar_mode="personalizado",
+        sidebar_categorias=st["sidebar_categorias"],
+        modulos_orden=st["sidebar_modulos_orden"],
+    )
+    assert grupos_pers[0][1][0]["slug"] == ultimo_slug
+
+    # Restaurar orden visual elimina solo GUI_MODULOS_ORDEN
+    assert gui_theme.restaurar_orden_modulos_usuario(config_dir=tmp_path) is True
+    raw_after = json.loads((tmp_path / "user_prefs.json").read_text(encoding="utf-8"))
+    assert "GUI_MODULOS_ORDEN" not in raw_after
+    assert raw_after["GUI_THEME"] == "obsidian_indigo"
+    assert gui_theme.restaurar_orden_modulos_usuario(config_dir=tmp_path) is False
+
+    # modulos.json permaneció 100% intacto
+    assert modulos_json_path.read_bytes() == bytes_antes
+
+
+def test_gui_check_pass_con_prov_archive_dir_externo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`gui --check` devuelve 0 (PASS) aunque PROV_ARCHIVE_DIR apunte fuera de datos/."""
+    datos_sandbox = tmp_path / "datos_sandbox"
+    datos_sandbox.mkdir(parents=True, exist_ok=True)
+    prov_externo = tmp_path / "carpeta_red_externa" / "Proveedores"
+    prov_externo.mkdir(parents=True, exist_ok=True)
+    golden_externo = tmp_path / "golden_externo"
+    golden_externo.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setenv("SR_DATA_DIR", str(datos_sandbox))
+    monkeypatch.setenv("PROV_ARCHIVE_DIR", str(prov_externo))
+    monkeypatch.setenv("GOLDEN_MASTER_DIR", str(golden_externo))
+    recargar_paths()
+    try:
+        rutas_internas = scanners.resolver_rutas_internas_gui()
+        rutas_externas = scanners.resolver_rutas_externas_gui()
+
+        assert "prov_archive_dir" not in rutas_internas
+        assert "prov_indice" not in rutas_internas
+        assert rutas_externas["prov_archive_dir"].resolve() == prov_externo.resolve()
+        if "prov_indice" in rutas_externas:
+            assert rutas_externas["prov_indice"].resolve().parent == prov_externo.resolve()
+
+        # Todas las rutas internas siguen estrictamente dentro de datos_sandbox
+        for clave, ruta in rutas_internas.items():
+            ruta.resolve().relative_to(datos_sandbox.resolve())
+
+        rc = scanners.ejecutar_diagnostico()
+        assert rc == 0
+    finally:
+        monkeypatch.undo()
+        recargar_paths()
+
 
 
 

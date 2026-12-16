@@ -17,6 +17,7 @@ Este directorio centraliza las decisiones técnicas y arquitectónicas relevante
 | **DEC-007** | Estructura de carpetas para usuario no técnico (`Propuesta 1`) y sistema técnico aislado | Aceptada | 2026-12-09 | [DEC-007-estructura-carpetas-usuario-no-tecnico-y-sistema-aislado.md](DEC-007-estructura-carpetas-usuario-no-tecnico-y-sistema-aislado.md) |
 | **DEC-008** | Rediseño visual NiceGUI, sistema de temas (`--sr-*`) y ergonomía operativa (`v0.2.0`) | Aceptada | 2026-12-11 | [DEC-008-rediseño-visual-nicegui-y-temas.md](DEC-008-rediseño-visual-nicegui-y-temas.md) |
 | **DEC-009** | Ingesta modal Drag & Drop, flujo estándar de 3 bloques y fix Win32 Explorer foreground (`v0.2.1`) | Aceptada | 2026-12-15 | [DEC-009-ingesta-modal-drag-drop-y-flujo-tres-bloques.md](DEC-009-ingesta-modal-drag-drop-y-flujo-tres-bloques.md) |
+| **DEC-010** | Separación de configuración de usuario (`%LOCALAPPDATA%`) vs sistema (`app/config/`) y fix `gui --check` (`v0.2.3`) | Aceptada | 2026-12-16 | [DEC-010-separacion-config-usuario-y-sistema.md](DEC-010-separacion-config-usuario-y-sistema.md) |
 
 ---
 
