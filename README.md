@@ -2,7 +2,7 @@
 
 Suite modular de automatización administrativa y financiera (*Operaciones, Finanzas & E-Commerce*) construida en Python y NiceGUI. Cubre conciliaciones bancarias multientidad, conciliación de billeteras digitales y tiendas e-commerce, procesamiento de facturas PDF de proveedores, subdiarios fiscales (ARCA vs ERP corporativo), análisis de contribución marginal e ingresos e-commerce, nivelación de precios web y conversión de etiquetas térmicas ZPL.
 
-> **Versión:** `v0.2.3` — Interfaz NiceGUI con separación de configuración de usuario (`%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json`) vs sistema (`app/config/entorno.local.json`), ingesta modal Drag & Drop, flujo estándar de 3 bloques (`Entradas → Ejecutar → Resultados Recientes`), sidebar personalizable, consola plegable y 4 paletas Dark/Light en vivo; 7/7 módulos parametrizados, 7 datasets DEMO sintéticos validados `$0.00` y blindaje automático anti-fugas (`0` leaks).
+> **Versión:** `v0.2.4` — Interfaz NiceGUI responsiva (`1366×768` auto-maximizada, densidad `Normal`/`Compacta` y barra nativa Win32 Dark/Light + ícono `SR`) con separación de configuración de usuario (`%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json`) vs sistema (`app/config/entorno.local.json`), ingesta modal Drag & Drop, flujo estándar de 3 bloques (`Entradas → Ejecutar → Resultados Recientes`), sidebar personalizable, consola plegable y 4 paletas Dark/Light en vivo; 7/7 módulos parametrizados, 7 datasets DEMO sintéticos validados `$0.00` y blindaje automático anti-fugas (`0` leaks).
 
 ---
 
@@ -56,7 +56,7 @@ sr-backoffice-suite/
 │   │   ├── gui/                         # Interfaz modular NiceGUI (`app`, `theme`, `state`, `scanners`, `components/`, `tabs/`)
 │   │   └── <7 módulos de negocio>/      # Motores operativos M1..M7 100% parametrizados
 │   ├── examples/                        # 7 datasets DEMO sintéticos (`input/` y `expected/`, paridad $0.00)
-│   └── tests/                           # Suite pytest aislada en `tmp_path` (93 tests, 7/7 blindados)
+│   └── tests/                           # Suite pytest aislada en `tmp_path` (97 tests, 7/7 blindados)
 ├── datos/                               # Almacenamiento vertical operativo (ignorado por Git salvo `.gitkeep`)
 │   ├── 01_Conciliacion_Bancaria/        # `1_Entrada/<banco>`, `2_Resultados/`
 │   ├── 02_Conciliaciones_MP/            # `1_Entrada/*`, `2_Resultados/{tiendas,billetera_mp,envios,varios}`
@@ -68,7 +68,7 @@ sr-backoffice-suite/
 │   └── 99_Sistema_No_Tocar/             # Carpeta técnica aislada (`_cache/<slug>/`, metadata interna)
 └── docs/
     ├── assets/                          # Capturas Dark Mode y GIF DEMO (`0` leaks)
-    ├── decisions/                       # Registro de decisiones arquitectónicas (`DEC-001`..`DEC-010`)
+    ├── decisions/                       # Registro de decisiones arquitectónicas (`DEC-001`..`DEC-011`)
     └── case-studies/                    # Casos de estudio curados
 ```
 
@@ -89,7 +89,7 @@ Copiar [`.env.example`](.env.example) a `.env` en la raíz o [`app/config/entorn
 4. `app/config/entorno.json`
 
 ### 2. Preferencias de Usuario Locales (`gui/theme.py`)
-Las preferencias personales de interfaz (`GUI_THEME`, `GUI_SIDEBAR_MODE`, `GUI_SIDEBAR_SHOW_IDS`, `GUI_SIDEBAR_CATEGORIAS`, `GUI_MODULOS_ORDEN`) se guardan por máquina en `%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json` (override `SR_USER_PREFS_FILE`, fallback `app/config/user_prefs.local.json`), con migración automática one-shot desde `entorno.local.json` y sin modificar `app/config/modulos.json` (ver [DEC-010](docs/decisions/DEC-010-separacion-config-usuario-y-sistema.md)).
+Las preferencias personales de interfaz (`GUI_THEME`, `GUI_DENSITY`, `GUI_SIDEBAR_MODE`, `GUI_SIDEBAR_SHOW_IDS`, `GUI_SIDEBAR_CATEGORIAS`, `GUI_MODULOS_ORDEN`) se guardan por máquina en `%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json` (override `SR_USER_PREFS_FILE`, fallback `app/config/user_prefs.local.json`), con migración automática one-shot desde `entorno.local.json` y sin modificar `app/config/modulos.json` (ver [DEC-010](docs/decisions/DEC-010-separacion-config-usuario-y-sistema.md) y [DEC-011](docs/decisions/DEC-011-ventana-responsiva-y-estilo-nativo-win32.md)).
 
 ### 3. Reglas de Negocio (`core/config_negocio.py`)
 Copiar [`app/config/negocio.example.json`](app/config/negocio.example.json) a `app/config/negocio.local.json` (ignorado por Git) o definir `SR_NEGOCIO_FILE` para personalizar sin tocar código:

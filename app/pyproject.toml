@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sr-backoffice-suite"
-version = "0.2.3"
+version = "0.2.4"
 description = "SR BackOffice Suite — Automatización administrativa y financiera modular"
 requires-python = ">=3.11"
 dependencies = [
@@ -39,6 +39,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "sr_backoffice.core" = ["*.json"]
 "sr_backoffice.conciliacion_bancaria" = ["*.json"]
+"sr_backoffice.gui" = ["assets/*.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

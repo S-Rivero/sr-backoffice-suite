@@ -28,6 +28,11 @@ from sr_backoffice.gui.components.config_dialogs import (
     guardar_override_entorno_local,
     restaurar_override_entorno_local,
 )
+from sr_backoffice.gui.components.window_win32 import (
+    calcular_geometria_inicial,
+    hex_a_colorref,
+    obtener_ruta_icono_app,
+)
 from sr_backoffice.gui.tabs import TAB_BUILDERS
 from sr_backoffice.services.registry import modulo_disponible
 
@@ -554,6 +559,68 @@ def test_gui_check_pass_con_prov_archive_dir_externo(
     finally:
         monkeypatch.undo()
         recargar_paths()
+
+
+def test_gui_geometria_inicial_responsiva_1366_vs_1920() -> None:
+    """Notebooks <= 1440x900 (ej. 1366x768) arrancan maximizados; 1920x1080 arranca en 1440x900."""
+    geom_1366 = calcular_geometria_inicial(1366, 768)
+    assert geom_1366["maximized"] is True
+    assert geom_1366["window_size"] == (1280, 708)
+
+    geom_borde = calcular_geometria_inicial(1440, 900)
+    assert geom_borde["maximized"] is True
+    assert geom_borde["window_size"] == (1280, 720)
+
+    geom_1920 = calcular_geometria_inicial(1920, 1080)
+    assert geom_1920["maximized"] is False
+    assert geom_1920["window_size"] == (1440, 900)
+
+
+def test_gui_hex_a_colorref_win32() -> None:
+    """Convierte colores hexadecimales a formato COLORREF Win32 (0x00BBGGRR)."""
+    assert hex_a_colorref("#0e1618") == 0x0018160E
+    assert hex_a_colorref("10b981") == 0x0081B910
+    assert hex_a_colorref("#fff") == 0x00FFFFFF
+    assert hex_a_colorref("#000000") == 0x00000000
+    assert hex_a_colorref("invalido") is None
+    assert hex_a_colorref("#12345") is None
+
+
+def test_gui_densidad_usuario_persistencia_y_fallback(tmp_path: Path) -> None:
+    """Persiste GUI_DENSITY (normal/compact) en user_prefs.json aislado en tmp_path con fallback seguro."""
+    import json
+
+    # Default inicial sin archivo previo
+    assert gui_theme.cargar_densidad_usuario(config_dir=tmp_path) == "normal"
+    st_default = gui_state.crear_estado_inicial(config_dir=tmp_path)
+    assert st_default["densidad_ui"] == "normal"
+
+    # Guardar modo compact y verificar user_prefs.json + estado inicial
+    assert gui_theme.guardar_densidad_usuario("compact", config_dir=tmp_path) is True
+    raw = json.loads((tmp_path / "user_prefs.json").read_text(encoding="utf-8"))
+    assert raw["GUI_DENSITY"] == "compact"
+    assert gui_theme.cargar_densidad_usuario(config_dir=tmp_path) == "compact"
+    assert gui_state.crear_estado_inicial(config_dir=tmp_path)["densidad_ui"] == "compact"
+
+    # Volver a normal
+    assert gui_theme.guardar_densidad_usuario("normal", config_dir=tmp_path) is True
+    assert gui_theme.cargar_densidad_usuario(config_dir=tmp_path) == "normal"
+
+    # Valor inválido en user_prefs.json hace fallback seguro a normal
+    gui_theme.guardar_preferencia_local("GUI_DENSITY", "ultra_gigante", config_dir=tmp_path)
+    assert gui_theme.cargar_densidad_usuario(config_dir=tmp_path) == "normal"
+
+
+def test_gui_icono_sr_existe_y_es_ico_valido() -> None:
+    """Verifica la existencia y cabecera binaria ICO de `gui/assets/sr_icon.ico`."""
+    icon_path = obtener_ruta_icono_app()
+    assert icon_path.name == "sr_icon.ico"
+    assert icon_path.exists(), f"Falta el ícono oficial en {icon_path}"
+    data = icon_path.read_bytes()
+    assert len(data) > 100
+    # Cabecera estándar ICO: Reserved=0x0000, Type=0x0001 (ICO)
+    assert data[:4] == b"\x00\x00\x01\x00"
+
 
 
 

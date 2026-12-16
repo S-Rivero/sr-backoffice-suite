@@ -17,6 +17,9 @@ from sr_backoffice.core.paths import DIR_CONFIG
 DEFAULT_THEME_KEY = "carbon_emerald"
 DEFAULT_THEME = DEFAULT_THEME_KEY
 
+DEFAULT_DENSITY = "normal"
+VALID_DENSITIES = ("normal", "compact")
+
 DEFAULT_SIDEBAR_MODE = "categorias"
 VALID_SIDEBAR_MODES = ("categorias", "personalizado")
 
@@ -467,6 +470,72 @@ body.theme-daylight_slate .sr-badge-error {
 .sr-splitter .q-splitter__separator:hover {
   background-color: var(--sr-primary) !important;
 }
+/* Adaptación responsiva automática para notebooks 1366x768 (<= 1400px o <= 820px) */
+@media (max-width: 1400px), (max-height: 820px) {
+  html {
+    font-size: 14.5px;
+  }
+  .sr-header {
+    padding-top: 0.35rem !important;
+    padding-bottom: 0.35rem !important;
+  }
+  .sr-drawer {
+    width: 235px !important;
+    padding: 0.55rem !important;
+  }
+  .sr-nav-item {
+    padding: 0.35rem 0.55rem !important;
+  }
+  .sr-nav-group-label {
+    padding: 0.2rem 0.55rem 0.1rem 0.55rem;
+  }
+  .sr-workspace {
+    padding: 0.85rem !important;
+    gap: 0.75rem !important;
+  }
+  .sr-card {
+    border-radius: 12px !important;
+  }
+  .sr-card-alt {
+    border-radius: 10px !important;
+  }
+}
+/* Modo Densidad Compacta manual (GUI_DENSITY = "compact") */
+body.sr-density-compact {
+  font-size: 13px !important;
+}
+body.sr-density-compact .sr-header {
+  padding-top: 0.25rem !important;
+  padding-bottom: 0.25rem !important;
+}
+body.sr-density-compact .sr-drawer {
+  width: 225px !important;
+  padding: 0.5rem !important;
+}
+body.sr-density-compact .sr-nav-item {
+  padding: 0.28rem 0.5rem !important;
+  border-radius: 8px !important;
+}
+body.sr-density-compact .sr-nav-group-label {
+  font-size: 0.63rem;
+  padding: 0.18rem 0.5rem 0.08rem 0.5rem;
+}
+body.sr-density-compact .sr-workspace {
+  padding: 0.7rem !important;
+  gap: 0.65rem !important;
+}
+body.sr-density-compact .sr-card {
+  padding: 0.75rem !important;
+  border-radius: 10px !important;
+}
+body.sr-density-compact .sr-card-alt {
+  padding: 0.6rem 0.75rem !important;
+  border-radius: 9px !important;
+}
+body.sr-density-compact .sr-badge {
+  font-size: 0.68rem;
+  padding: 0.18rem 0.5rem;
+}
 """
     )
     return "\n".join(bloques)
@@ -861,6 +930,36 @@ def restaurar_orden_modulos_usuario(config_dir: Optional[Path] = None) -> bool:
         return False
 
 
+def cargar_densidad_usuario(config_dir: Optional[Path] = None) -> str:
+    """Carga `GUI_DENSITY` (`normal` | `compact`) desde `user_prefs.json` con fallback seguro a `normal`."""
+    valor = cargar_preferencia_local("GUI_DENSITY", DEFAULT_DENSITY, config_dir=config_dir)
+    if isinstance(valor, str):
+        norm = valor.strip().lower()
+        if norm in VALID_DENSITIES:
+            return norm
+    return DEFAULT_DENSITY
+
+
+def guardar_densidad_usuario(densidad: str, config_dir: Optional[Path] = None) -> bool:
+    """Persiste `GUI_DENSITY` (`normal` | `compact`) en `user_prefs.json`."""
+    norm = str(densidad or "").strip().lower()
+    valor_eff = norm if norm in VALID_DENSITIES else DEFAULT_DENSITY
+    return guardar_preferencia_local("GUI_DENSITY", valor_eff, config_dir=config_dir)
+
+
+def aplicar_densidad(densidad: str) -> str:
+    """Aplica en vivo la clase `.sr-density-compact` en `<body>` según la densidad indicada."""
+    from nicegui import ui
+
+    norm = str(densidad or "").strip().lower()
+    densidad_eff = norm if norm in VALID_DENSITIES else DEFAULT_DENSITY
+    if densidad_eff == "compact":
+        ui.query("body").classes(add="sr-density-compact")
+    else:
+        ui.query("body").classes(remove="sr-density-compact")
+    return densidad_eff
+
+
 def obtener_tema_inicial(config_dir: Optional[Path] = None) -> str:
     """Obtiene el tema persistido en `user_prefs.json` con fallback a `carbon_emerald`."""
     valor = cargar_preferencia_local("GUI_THEME", DEFAULT_THEME_KEY, config_dir=config_dir)
@@ -874,12 +973,17 @@ def obtener_tema(theme_key: str) -> Dict[str, Any]:
     return THEMES.get(theme_key, THEMES[DEFAULT_THEME_KEY])
 
 
-def aplicar_tema(theme_key: str, dark_mode_ctrl: Any = None) -> Dict[str, Any]:
+def aplicar_tema(
+    theme_key: str,
+    dark_mode_ctrl: Any = None,
+    sync_win32: bool = True,
+) -> Dict[str, Any]:
     """
     Aplica en vivo el tema indicado:
     1. Actualiza la clase `theme-<key>` en `<body>`.
     2. Actualiza la paleta Quasar (`ui.colors(...)`).
     3. Sincroniza `ui.dark_mode()` (`enable()` / `disable()`).
+    4. Sincroniza la barra de título nativa Win32 (Dark/Light + color de cabecera) cuando aplica.
     """
     from nicegui import ui
 
@@ -895,5 +999,21 @@ def aplicar_tema(theme_key: str, dark_mode_ctrl: Any = None) -> Dict[str, Any]:
             dark_mode_ctrl.enable()
         else:
             dark_mode_ctrl.disable()
+
+    if sync_win32:
+        try:
+            from sr_backoffice.gui.components.window_win32 import (
+                aplicar_estilo_ventana_win32,
+            )
+
+            caption_hex = str(spec["tokens"].get("--sr-surface", spec["bg_swatch"]))
+            aplicar_estilo_ventana_win32(
+                titulo_ventana="SR BackOffice Suite",
+                es_dark=bool(spec["is_dark"]),
+                caption_hex=caption_hex,
+                timeout_s=0.4,
+            )
+        except Exception:
+            pass
 
     return spec
