@@ -10,12 +10,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sr_backoffice.gui.theme import (
     cargar_config_sidebar,
+    cargar_densidad_usuario,
     obtener_tema_inicial,
 )
 
 APP_TITLE = "SR BackOffice Suite"
 APP_SUBTITLE = "Operaciones, Finanzas & E-Commerce"
-APP_VERSION = "v0.2.3"
+APP_VERSION = "v0.2.4"
 
 BANCOS_BASE: List[str] = ["Galicia", "Comafi", "Macro", "Nacion"]
 OPCIONES_MES: Dict[str, str] = {str(m).zfill(2): str(m).zfill(2) for m in range(1, 13)}
@@ -64,12 +65,14 @@ def crear_estado_inicial(
     """Genera el diccionario de estado reactivo compartido por la sesión GUI."""
     mes_default, anio_default = calcular_periodo_mes_anterior(ahora)
     tema_inicial = obtener_tema_inicial(config_dir=config_dir)
+    densidad_inicial = cargar_densidad_usuario(config_dir=config_dir)
     sidebar_cfg = cargar_config_sidebar(config_dir=config_dir)
 
     return {
         "mes": mes_default,
         "anio": anio_default,
         "tema_activo": tema_inicial,
+        "densidad_ui": densidad_inicial,
         "vista_activa": None,
         "consola_colapsada": True,
         "sidebar_mode": sidebar_cfg["mode"],

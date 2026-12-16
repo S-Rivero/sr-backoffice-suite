@@ -10,6 +10,21 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ---
 
+## [0.2.4] - 2026-12-16
+
+Ventana responsiva para notebooks `1366×768`, control de densidad UI (`GUI_DENSITY`) y estilizado nativo de ventana Win32 (barra Dark/Light + color de cabecera + ícono `SR`) (`F0.3`).
+
+### Added
+- **Ícono oficial `SR` empaquetado (`gui/assets/sr_icon.ico`, `app/pyproject.toml`):** ícono multi-resolución (`16, 32, 48, 64, 256 px`) registrado en `[tool.setuptools.package-data]` (`"sr_backoffice.gui" = ["assets/*.ico"]`) y utilizado como `favicon` y en `WM_SETICON`.
+- **Helper nativo Win32 en puro `ctypes` (`gui/components/window_win32.py`):** `obtener_resolucion_pantalla_win32()` (`GetSystemMetrics`), `calcular_geometria_inicial()` (arranque maximizado en `<= 1440×900` como `1366×768`, normal `(1440, 900)` en monitores mayores), `hex_a_colorref()` y `aplicar_estilo_ventana_win32()` en hilo daemon no bloqueante (`DWMWA_USE_IMMERSIVE_DARK_MODE` `20`/`19`, `DWMWA_CAPTION_COLOR` `35` y `WM_SETICON`, no-op fuera de Windows) (ver [DEC-011](docs/decisions/DEC-011-ventana-responsiva-y-estilo-nativo-win32.md)).
+- **CSS responsivo `1366×768` y Densidad de Interfaz (`gui/theme.py`, `gui/state.py`, `gui/tabs/tab_config.py`):** media queries `@media (max-width: 1400px), (max-height: 820px)`, clase `.sr-density-compact`, preferencia `GUI_DENSITY` (`normal` | `compact`) persistida en `user_prefs.json` vía `cargar_densidad_usuario()` / `guardar_densidad_usuario()` / `aplicar_densidad()`, y selector **Densidad de Interfaz** en `1. 🎨 Preferencias de Interfaz`.
+- **Pruebas unitarias aisladas en `app/tests/test_gui_check.py`:** 4 nuevas pruebas cubriendo `calcular_geometria_inicial()` (`1366×768` vs `1920×1080`), conversión hex → `COLORREF` (`#0e1618` → `0x0018160E`), persistencia/fallback de `GUI_DENSITY` en `tmp_path` y validez binaria de `sr_icon.ico`.
+
+### Changed
+- **Arranque nativo adaptativo y sincronización en vivo (`gui/app.py`, `gui/theme.py`, `gui/state.py`, `app/pyproject.toml`):** `main()` configura `app.native.window_args["maximized"] = True` cuando corresponde, pasa `favicon=sr_icon.ico` y dispara `aplicar_estilo_ventana_win32(...)`; `aplicar_tema()` sincroniza la barra nativa Win32 al cambiar de paleta en vivo; versión actualizada a `v0.2.4` / `0.2.4`.
+
+---
+
 ## [0.2.3] - 2026-12-16
 
 Separación de **Configuración de Usuario** (`%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json`) vs **Configuración de Sistema/Proyecto** (`app/config/entorno.local.json`), orden visual personal desacoplado de `modulos.json` y fix de `gui --check` para rutas externas configurables (`F0.2`).

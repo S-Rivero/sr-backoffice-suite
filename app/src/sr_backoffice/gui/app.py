@@ -24,9 +24,13 @@ if str(_DIR_SRC) not in sys.path:
 from sr_backoffice.core.paths import get_datos_root, listar_modulos  # noqa: E402
 from sr_backoffice.gui.components import (  # noqa: E402
     abrir_path_so,
+    aplicar_estilo_ventana_win32,
+    calcular_geometria_inicial,
     construir_cabecera,
     construir_panel_consola,
     crear_ejecutor_tareas,
+    obtener_resolucion_pantalla_win32,
+    obtener_ruta_icono_app,
 )
 from sr_backoffice.gui.scanners import (  # noqa: E402
     MODULOS_DESTINO_GUI,
@@ -39,13 +43,16 @@ from sr_backoffice.gui.state import (  # noqa: E402
 )
 from sr_backoffice.gui.tabs import TAB_BUILDERS, construir_tab_config  # noqa: E402
 from sr_backoffice.gui.theme import (  # noqa: E402
+    DEFAULT_DENSITY,
     DEFAULT_SIDEBAR_ASIGNACION,
     DEFAULT_SIDEBAR_CATEGORIAS_ORDEN,
     DEFAULT_SIDEBAR_MODE,
     DEFAULT_THEME_KEY,
+    aplicar_densidad,
     aplicar_tema,
     inyectar_estilos_base,
     obtener_tema,
+    obtener_tema_inicial,
 )
 
 __all__ = [
@@ -143,6 +150,7 @@ def construir_interfaz() -> None:
     spec_inicial = obtener_tema(tema_inicial)
     dark_mode_ctrl = ui.dark_mode(value=bool(spec_inicial["is_dark"]))
     aplicar_tema(tema_inicial, dark_mode_ctrl)
+    aplicar_densidad(str(state.get("densidad_ui", DEFAULT_DENSITY)))
 
     log_console_ref: Dict[str, Any] = {
         "log": None,
@@ -265,7 +273,7 @@ def construir_interfaz() -> None:
             )
 
     # Workspace central (flex-1 + consola plegable anclada al pie del área principal)
-    with ui.column().classes("w-full flex-1 p-5 max-w-[1440px] mx-auto gap-4"):
+    with ui.column().classes("sr-workspace w-full flex-1 p-5 max-w-[1440px] mx-auto gap-4"):
         with ui.tab_panels(value=primer_slug).props("animated=false").classes(
             "w-full bg-transparent p-0"
         ) as tab_panels:
@@ -317,7 +325,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.check:
         return ejecutar_diagnostico()
 
-    from nicegui import ui
+    from nicegui import app, ui
+
+    icon_path = obtener_ruta_icono_app()
+    favicon_arg: Optional[str] = str(icon_path) if icon_path.exists() else None
 
     if args.no_browser or args.port is not None:
         port_eff = args.port or 8080
@@ -328,16 +339,32 @@ def main(argv: Optional[List[str]] = None) -> int:
             port=port_eff,
             show=not args.no_browser,
             title=APP_TITLE,
+            favicon=favicon_arg,
             reload=False,
         )
         return 0
+
+    ancho_scr, alto_scr = obtener_resolucion_pantalla_win32()
+    geometria = calcular_geometria_inicial(ancho_scr, alto_scr)
+    if geometria["maximized"]:
+        app.native.window_args["maximized"] = True
+
+    spec_ini = obtener_tema(obtener_tema_inicial())
+    caption_hex_ini = str(spec_ini["tokens"].get("--sr-surface", spec_ini["bg_swatch"]))
+    aplicar_estilo_ventana_win32(
+        titulo_ventana=APP_TITLE,
+        es_dark=bool(spec_ini["is_dark"]),
+        caption_hex=caption_hex_ini,
+        icon_path=icon_path if icon_path.exists() else None,
+    )
 
     try:
         ui.run(
             root=construir_interfaz,
             native=True,
-            window_size=(1440, 900),
+            window_size=geometria["window_size"],
             title=APP_TITLE,
+            favicon=favicon_arg,
             reload=False,
         )
     except Exception as exc:
@@ -347,6 +374,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             native=False,
             port=8080,
             title=APP_TITLE,
+            favicon=favicon_arg,
             reload=False,
         )
     return 0

@@ -33,17 +33,20 @@ from sr_backoffice.gui.components.config_dialogs import (
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
 from sr_backoffice.gui.theme import (
+    DEFAULT_DENSITY,
     DEFAULT_SIDEBAR_ASIGNACION,
     DEFAULT_SIDEBAR_CATEGORIAS_ORDEN,
     DEFAULT_SIDEBAR_MODE,
     DEFAULT_THEME_KEY,
     THEME_ORDER,
     THEMES,
+    aplicar_densidad,
     aplicar_tema,
     calcular_nuevo_orden_modulos_usuario,
     cargar_config_sidebar,
     get_user_prefs_path,
     guardar_config_sidebar,
+    guardar_densidad_usuario,
     guardar_preferencia_local,
     obtener_tema,
     restaurar_categorias_sidebar,
@@ -64,7 +67,7 @@ _SECCIONES_CONFIG: List[Tuple[str, str, str, str]] = [
         "preferencias",
         "🎨",
         "Preferencias de Interfaz",
-        "Modo del menú lateral, IDs numéricos y paleta visual",
+        "Modo del menú lateral, IDs numéricos, densidad UI y paleta visual",
     ),
     (
         "sidebar",
@@ -327,6 +330,7 @@ def construir_tab_config(
     def _render_editor_preferencias() -> None:
         modo_actual = str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE))
         show_ids_actual = bool(state.get("sidebar_show_ids", False))
+        densidad_actual = str(state.get("densidad_ui", DEFAULT_DENSITY))
         tema_actual = str(state.get("tema_activo", DEFAULT_THEME_KEY))
 
         # 1. Modo de organización del menú lateral
@@ -384,6 +388,32 @@ def construir_tab_config(
                 value=show_ids_actual,
                 on_change=_on_toggle_ids,
             ).props("dense color=primary")
+
+        # 2.5. Selector de Densidad de Interfaz (Normal / Compacta)
+        with ui.column().classes("w-full sr-card-alt p-3.5 gap-2"):
+            ui.label("Densidad de Interfaz").classes("text-xs font-bold sr-heading")
+            ui.label(
+                f"Ajusta tamaño base, paddings y ancho de sidebar para pantallas 1366×768 o preferencia personal ({get_user_prefs_path().name} · GUI_DENSITY)."
+            ).classes("text-[11px] sr-muted")
+
+            def _on_density_change(e: Any) -> None:
+                nueva_densidad = str(e.value or DEFAULT_DENSITY)
+                if nueva_densidad == state.get("densidad_ui"):
+                    return
+                densidad_eff = aplicar_densidad(nueva_densidad)
+                state["densidad_ui"] = densidad_eff
+                guardar_densidad_usuario(densidad_eff)
+                _refrescar_vistas()
+
+            with ui.row().classes("sr-toggle-wrap"):
+                ui.toggle(
+                    {
+                        "normal": "Normal",
+                        "compact": "Compacta",
+                    },
+                    value=densidad_actual,
+                    on_change=_on_density_change,
+                ).props("dense no-caps unelevated toggle-color=primary").classes("text-xs")
 
         # 3. Selector rápido de Tema visual (sincronizado con cabecera)
         with ui.column().classes("w-full sr-card-alt p-3.5 gap-2.5"):

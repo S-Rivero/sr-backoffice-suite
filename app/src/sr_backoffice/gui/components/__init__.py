@@ -31,6 +31,13 @@ from sr_backoffice.gui.components.upload_modal import (
     guardar_bytes_ingesta,
     sanitizar_comentario,
 )
+from sr_backoffice.gui.components.window_win32 import (
+    aplicar_estilo_ventana_win32,
+    calcular_geometria_inicial,
+    hex_a_colorref,
+    obtener_resolucion_pantalla_win32,
+    obtener_ruta_icono_app,
+)
 
 __all__ = [
     "abrir_dialogo_mover_modulo",
@@ -38,6 +45,8 @@ __all__ = [
     "abrir_modal_carga",
     "abrir_path_so",
     "actualizar_status_badge",
+    "aplicar_estilo_ventana_win32",
+    "calcular_geometria_inicial",
     "construir_cabecera",
     "construir_nombre_destino",
     "construir_panel_consola",
@@ -46,6 +55,9 @@ __all__ = [
     "escanear_resultados_recientes",
     "formatear_tamano",
     "guardar_bytes_ingesta",
+    "hex_a_colorref",
+    "obtener_resolucion_pantalla_win32",
+    "obtener_ruta_icono_app",
     "page_header",
     "render_bloque_entradas",
     "render_bloque_resultados",
