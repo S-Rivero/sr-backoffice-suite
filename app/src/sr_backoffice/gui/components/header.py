@@ -4,10 +4,13 @@ SR BackOffice Suite — Cabecera Principal, Selector de Período, Estado y Selec
 
 from __future__ import annotations
 
+import os
+import socket
 from typing import Any, Callable, Dict, List, Optional
 
 from sr_backoffice.core.config_negocio import get_erp_config
-from sr_backoffice.gui.components.ui_kit import status_badge
+from sr_backoffice.core.process_lock import listar_locks_activos
+from sr_backoffice.gui.components.ui_kit import actualizar_status_badge, status_badge
 from sr_backoffice.gui.state import (
     APP_SUBTITLE,
     APP_TITLE,
@@ -150,6 +153,75 @@ def construir_cabecera(
                 pill_estado = status_badge("Sin tareas en curso", tone="muted")
                 if log_console_ref is not None:
                     log_console_ref["status_pill"] = pill_estado
+
+                pid_local = os.getpid()
+                try:
+                    equipo_local = socket.gethostname()
+                except Exception:
+                    equipo_local = os.environ.get("COMPUTERNAME") or ""
+                estado_remoto = {"habia_remoto": False}
+
+                def _poll_locks_remotos() -> None:
+                    try:
+                        locks = listar_locks_activos()
+                        remotos = [
+                            lk
+                            for lk in locks
+                            if not (
+                                lk.get("pid") == pid_local
+                                and (
+                                    not equipo_local
+                                    or lk.get("equipo") == equipo_local
+                                )
+                            )
+                        ]
+                    except Exception:
+                        remotos = []
+
+                    if remotos:
+                        estado_remoto["habia_remoto"] = True
+                        if not state.get("ejecutando"):
+                            lk = remotos[0]
+                            eq = str(lk.get("equipo") or "Otra PC")
+                            usr = str(lk.get("usuario") or "usuario")
+                            tar = str(lk.get("tarea") or lk.get("modulo") or "proceso")
+                            extra = f" (+{len(remotos) - 1})" if len(remotos) > 1 else ""
+                            actualizar_status_badge(
+                                pill_estado,
+                                f"🔒 {eq} ({usr}): {tar}{extra}",
+                                tone="warn",
+                            )
+                    elif estado_remoto["habia_remoto"]:
+                        estado_remoto["habia_remoto"] = False
+                        if not state.get("ejecutando"):
+                            ultima = state.get("ultima_tarea")
+                            if isinstance(ultima, dict) and ultima.get("nombre"):
+                                est_u = str(ultima.get("estado") or "OK")
+                                tone_u = (
+                                    "ok"
+                                    if est_u == "OK"
+                                    else ("error" if est_u == "ERROR" else "warn")
+                                )
+                                dur_u = float(ultima.get("duracion_seg") or 0.0)
+                                actualizar_status_badge(
+                                    pill_estado,
+                                    f"Última: {ultima['nombre']} · {est_u} · {dur_u:.1f}s",
+                                    tone=tone_u,
+                                )
+                            else:
+                                actualizar_status_badge(
+                                    pill_estado,
+                                    "Sin tareas en curso",
+                                    tone="muted",
+                                )
+                        if log_console_ref is not None:
+                            for cb in list(log_console_ref.get("on_task_complete", [])):
+                                try:
+                                    cb(None)
+                                except Exception:
+                                    pass
+
+                ui.timer(3.0, _poll_locks_remotos)
 
                 tema_inicial = state.get("tema_activo", DEFAULT_THEME_KEY)
                 if tema_inicial not in THEMES:

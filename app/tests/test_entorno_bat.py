@@ -202,7 +202,7 @@ def test_pyproject_declara_dependencias_reales_y_version() -> None:
     data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
 
     project = data["project"]
-    assert project["version"] == "0.2.4"
+    assert project["version"] == "0.2.5"
 
     deps_declaradas = {_normalizar_dep(d) for d in project.get("dependencies", [])}
 
