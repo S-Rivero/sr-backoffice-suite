@@ -2,7 +2,7 @@
 
 Suite modular de automatización administrativa y financiera (*Operaciones, Finanzas & E-Commerce*) construida en Python y NiceGUI. Cubre conciliaciones bancarias multientidad, conciliación de billeteras digitales y tiendas e-commerce, procesamiento de facturas PDF de proveedores, subdiarios fiscales (ARCA vs ERP corporativo), análisis de contribución marginal e ingresos e-commerce, nivelación de precios web y conversión de etiquetas térmicas ZPL.
 
-> **Versión:** `v0.2.1` — Interfaz NiceGUI con ingesta modal Drag & Drop, flujo estándar de 3 bloques (`Entradas → Ejecutar → Resultados Recientes`), sidebar personalizable, consola plegable y 4 paletas Dark/Light en vivo; 7/7 módulos parametrizados, 7 datasets DEMO sintéticos validados `$0.00` y blindaje automático anti-fugas (`0` leaks).
+> **Versión:** `v0.2.3` — Interfaz NiceGUI con separación de configuración de usuario (`%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json`) vs sistema (`app/config/entorno.local.json`), ingesta modal Drag & Drop, flujo estándar de 3 bloques (`Entradas → Ejecutar → Resultados Recientes`), sidebar personalizable, consola plegable y 4 paletas Dark/Light en vivo; 7/7 módulos parametrizados, 7 datasets DEMO sintéticos validados `$0.00` y blindaje automático anti-fugas (`0` leaks).
 
 ---
 
@@ -56,7 +56,7 @@ sr-backoffice-suite/
 │   │   ├── gui/                         # Interfaz modular NiceGUI (`app`, `theme`, `state`, `scanners`, `components/`, `tabs/`)
 │   │   └── <7 módulos de negocio>/      # Motores operativos M1..M7 100% parametrizados
 │   ├── examples/                        # 7 datasets DEMO sintéticos (`input/` y `expected/`, paridad $0.00)
-│   └── tests/                           # Suite pytest aislada en `tmp_path` (79 tests, 7/7 blindados)
+│   └── tests/                           # Suite pytest aislada en `tmp_path` (93 tests, 7/7 blindados)
 ├── datos/                               # Almacenamiento vertical operativo (ignorado por Git salvo `.gitkeep`)
 │   ├── 01_Conciliacion_Bancaria/        # `1_Entrada/<banco>`, `2_Resultados/`
 │   ├── 02_Conciliaciones_MP/            # `1_Entrada/*`, `2_Resultados/{tiendas,billetera_mp,envios,varios}`
@@ -68,7 +68,7 @@ sr-backoffice-suite/
 │   └── 99_Sistema_No_Tocar/             # Carpeta técnica aislada (`_cache/<slug>/`, metadata interna)
 └── docs/
     ├── assets/                          # Capturas Dark Mode y GIF DEMO (`0` leaks)
-    ├── decisions/                       # Registro de decisiones arquitectónicas (`DEC-001`..`DEC-009`)
+    ├── decisions/                       # Registro de decisiones arquitectónicas (`DEC-001`..`DEC-010`)
     └── case-studies/                    # Casos de estudio curados
 ```
 
@@ -80,15 +80,18 @@ La estructura numerada de `datos/` (`1_Entrada`, `2_Resultados`, `3_Revisar`, `3
 
 La suite separa explícitamente las **rutas de entorno** de las **reglas de negocio**, garantizando que el repositorio público no contenga marcas, cuentas contables, CUITs ni excepciones privadas:
 
-### 1. Entorno y Rutas (`core/paths.py`)
-Copiar [`.env.example`](.env.example) a `.env` en la raíz o [`app/config/entorno.example.json`](app/config/entorno.example.json) a `app/config/entorno.local.json` (ambos ignorados por Git). Precedencia estricta:
+### 1. Configuración de Sistema / Proyecto (`core/paths.py`)
+Copiar [`.env.example`](.env.example) a `.env` en la raíz o [`app/config/entorno.example.json`](app/config/entorno.example.json) a `app/config/entorno.local.json` (ambos ignorados por Git) para rutas compartidas del proyecto (`SR_DATA_DIR`, `PROV_ARCHIVE_DIR`, `GOLDEN_MASTER_DIR`, `SR_DEMO_MODE`). Precedencia estricta:
 
 1. Variables de entorno del sistema operativo (`os.environ`, ej. `SR_DATA_DIR`)
 2. Archivo `.env` en la raíz del repositorio
 3. `app/config/entorno.local.json`
 4. `app/config/entorno.json`
 
-### 2. Reglas de Negocio (`core/config_negocio.py`)
+### 2. Preferencias de Usuario Locales (`gui/theme.py`)
+Las preferencias personales de interfaz (`GUI_THEME`, `GUI_SIDEBAR_MODE`, `GUI_SIDEBAR_SHOW_IDS`, `GUI_SIDEBAR_CATEGORIAS`, `GUI_MODULOS_ORDEN`) se guardan por máquina en `%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json` (override `SR_USER_PREFS_FILE`, fallback `app/config/user_prefs.local.json`), con migración automática one-shot desde `entorno.local.json` y sin modificar `app/config/modulos.json` (ver [DEC-010](docs/decisions/DEC-010-separacion-config-usuario-y-sistema.md)).
+
+### 3. Reglas de Negocio (`core/config_negocio.py`)
 Copiar [`app/config/negocio.example.json`](app/config/negocio.example.json) a `app/config/negocio.local.json` (ignorado por Git) o definir `SR_NEGOCIO_FILE` para personalizar sin tocar código:
 - **Deep-merge recursivo:** `app/config/negocio.json` ← `app/config/negocio.local.json` (o `SR_NEGOCIO_FILE`).
 - **Parámetros declarativos:** `erp` (nombre, prefijos de archivo, cliente CF, cuentas billetera MP), `tiendas[]` (códigos, plataformas, vendedores, `split_gastos`, reglas MP y precios web), `logistica_y_otros_mp[]`, `proveedores[]`, `bancos` (`entidades_habilitadas`, `patrones_erp_extra`) y `reglas_excepcionales` (`reclasificaciones_comprobantes`, `mapeo_exacto_facturas_a`) (ver [DEC-006](docs/decisions/DEC-006-configuracion-negocio-declarativa-y-publicacion-incremental.md)).
@@ -115,7 +118,7 @@ Al iniciar, `app/scripts/_init_env.bat` trabaja **100% sobre `.venv` aislado** (
 
 Para limpiar el entorno o desinstalar la suite sin perder información operativa, ejecutar **`Desinstalar_Entorno.bat`** y elegir entre los 3 escenarios incrementales (`[0]` cancela):
 
-- **`[1]` Borrar `.venv` solo en esta máquina:** elimina `%LOCALAPPDATA%\sr-backoffice-suite\` conservando el repositorio, configuraciones y `datos/`.
+- **`[1]` Borrar entorno local (`.venv`, `tools` y `user_prefs.json`) solo en esta máquina:** elimina `%LOCALAPPDATA%\sr-backoffice-suite\` conservando el repositorio, `app\config\*.local.json` y `datos/`.
 - **`[2]` Limpiar proyecto como recién clonado (incluye `[1]`):** borra además `.venv`, `.uv_tools`, `datos\99_Sistema_No_Tocar\_cache`, `__pycache__`, `.pytest_cache`, `*.egg-info`, `build` y `dist`, manteniendo intactos `datos\01..07`, `.env` y `app\config\*.local.json`.
 - **`[3]` Desinstalar completamente con backup `.zip` previo (incluye `[1]` + `[2]`):** requiere escribir `ELIMINAR`, crea y verifica un backup `.zip` fuera del repositorio (Escritorio o carpeta padre) con `datos\01..07`, `.env` y `app\config\*.local.json` junto a una guía `.txt` de reinstalación, y solo tras verificar el `.zip` elimina la carpeta del proyecto.
 
@@ -161,7 +164,7 @@ python -m sr_backoffice run <service_id> --mes 01 --anio 2026 --arg clave=valor
 
 ## Calidad, Pruebas y Blindaje
 
-- **79 pruebas automatizadas (`pytest`):** ejecutadas 100% en `tmp_path` sin tocar `datos/` ni archivos productivos.
+- **93 pruebas automatizadas (`pytest`):** ejecutadas 100% en `tmp_path` sin tocar `datos/` ni archivos productivos.
 - **7/7 datasets DEMO sintéticos (`app/examples/`):** validados extremo a extremo con `core/golden_master.py` a tolerancia `$0.00` / 0 diferencias en modo público (`app/config/negocio.json`), más pruebas dedicadas de parametrización custom vía `SR_NEGOCIO_FILE`.
 - **Blindaje anti-fugas (`app/tests/test_sanitizacion_publica.py`):** auditoría permanente sobre los **7/7 módulos**, sus datasets DEMO, tabs GUI, scripts, configuración y documentación (`0` fugas).
 
@@ -172,5 +175,5 @@ python -m sr_backoffice run <service_id> --mes 01 --anio 2026 --arg clave=valor
 - [AI_WORKFLOW.md](AI_WORKFLOW.md) — Metodología viva de ingeniería asistida por IA (ciclo de 2 sesiones, salvaguardas y gobernanza).
 - [AGENTS.md](AGENTS.md) — Reglas arquitectónicas, invariantes de dominio y comandos obligatorios para agentes y colaboradores.
 - [CHANGELOG.md](CHANGELOG.md) — Historial de versiones (*Keep a Changelog* + *SemVer*).
-- [docs/decisions/README.md](docs/decisions/README.md) — Registro de decisiones arquitectónicas (`DEC-001` a `DEC-009`).
+- [docs/decisions/README.md](docs/decisions/README.md) — Registro de decisiones arquitectónicas (`DEC-001` a `DEC-010`).
 - [docs/case-studies/README.md](docs/case-studies/README.md) — Vitrina curada de casos de estudio técnicos.

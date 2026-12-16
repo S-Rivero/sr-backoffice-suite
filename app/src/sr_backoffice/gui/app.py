@@ -80,16 +80,29 @@ def _agrupar_modulos_sidebar(
     modulos_gui: List[Dict[str, Any]],
     sidebar_mode: str = DEFAULT_SIDEBAR_MODE,
     sidebar_categorias: Optional[Dict[str, Any]] = None,
+    modulos_orden: Optional[Dict[str, int]] = None,
 ) -> List[Tuple[str, List[Dict[str, Any]]]]:
     """
     Agrupa los módulos habilitados disponibles en `TAB_BUILDERS` para la sidebar:
-    - En modo `"personalizado"`: una única sección `"Módulos"` ordenada por `orden_gui`.
+    - Aplica `modulos_orden` (`GUI_MODULOS_ORDEN` personal del usuario) sobre `orden_gui`
+      default de `modulos.json` cuando está definido.
+    - En modo `"personalizado"`: una única sección `"Módulos"` ordenada visualmente.
     - En modo `"categorias"`: agrupa según `orden` + `asignacion` (con fallback `"Otros"`),
-      respetando `orden_gui` dentro de cada categoría.
+      respetando el orden visual dentro de cada categoría.
     """
     disponibles_list = [m for m in modulos_gui if m["slug"] in TAB_BUILDERS]
     if not disponibles_list:
         return []
+
+    if isinstance(modulos_orden, dict) and modulos_orden:
+        disponibles_list = sorted(
+            disponibles_list,
+            key=lambda m: (
+                modulos_orden.get(m["slug"], int(m.get("orden_gui", 999))),
+                int(m.get("orden_gui", 999)),
+                int(m.get("id_num", 999)),
+            ),
+        )
 
     if sidebar_mode == "personalizado":
         return [("Módulos", disponibles_list)]
@@ -147,6 +160,7 @@ def construir_interfaz() -> None:
         modulos_gui,
         sidebar_mode=str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE)),
         sidebar_categorias=state.get("sidebar_categorias"),
+        modulos_orden=state.get("sidebar_modulos_orden"),
     )
     modulos_ordenados = [m for _, items in grupos_iniciales for m in items]
 
@@ -190,6 +204,7 @@ def construir_interfaz() -> None:
             mods_actuales,
             sidebar_mode=str(state.get("sidebar_mode", DEFAULT_SIDEBAR_MODE)),
             sidebar_categorias=state.get("sidebar_categorias"),
+            modulos_orden=state.get("sidebar_modulos_orden"),
         )
         mostrar_ids = bool(state.get("sidebar_show_ids", False))
         vista_actual = state.get("vista_activa")

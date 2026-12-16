@@ -15,7 +15,7 @@ from sr_backoffice.gui.theme import (
 
 APP_TITLE = "SR BackOffice Suite"
 APP_SUBTITLE = "Operaciones, Finanzas & E-Commerce"
-APP_VERSION = "v0.2.1"
+APP_VERSION = "v0.2.3"
 
 BANCOS_BASE: List[str] = ["Galicia", "Comafi", "Macro", "Nacion"]
 OPCIONES_MES: Dict[str, str] = {str(m).zfill(2): str(m).zfill(2) for m in range(1, 13)}
@@ -78,6 +78,7 @@ def crear_estado_inicial(
             "orden": list(sidebar_cfg["orden"]),
             "asignacion": dict(sidebar_cfg["asignacion"]),
         },
+        "sidebar_modulos_orden": dict(sidebar_cfg.get("modulos_orden") or {}),
         "ultima_tarea": None,
         "ignorar_facturas": False,
         "ignorar_movs": False,

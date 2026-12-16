@@ -57,14 +57,15 @@ sr-backoffice-suite/
 ### 3.1 Rutas Dinámicas y Configuración Externa
 
 - **Cero rutas absolutas hardcodeadas:** toda resolución de carpetas pasa por `app/src/sr_backoffice/core/paths.py` consultando por `slug` técnico inmutable definido en `app/config/modulos.json`.
-- **Precedencia estricta de configuración** (de mayor a menor prioridad):
+- **Precedencia estricta de configuración de sistema/proyecto** (de mayor a menor prioridad, reservada para `SR_DATA_DIR`, `PROV_ARCHIVE_DIR`, `GOLDEN_MASTER_DIR`, `SR_DEMO_MODE`):
   ```text
   1. os.environ (variables del sistema operativo)
   2. .env en la raíz del repositorio (ignorado por Git)
   3. app/config/entorno.local.json (ignorado por Git)
   4. app/config/entorno.json (defaults versionables)
   ```
-- Para auditar de qué capa proviene cada valor, utilizar `cargar_entorno_con_origen()` en `core/paths.py`.
+- **Configuración de usuario local (GUI):** las preferencias personales (`GUI_THEME`, `GUI_SIDEBAR_MODE`, `GUI_SIDEBAR_SHOW_IDS`, `GUI_SIDEBAR_CATEGORIAS`, `GUI_MODULOS_ORDEN`) se persisten por máquina en `%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json` vía `gui/theme.py` (`get_user_prefs_path()`, override `SR_USER_PREFS_FILE` para tests en `tmp_path`, fallback `app/config/user_prefs.local.json`), con migración automática one-shot desde `entorno.local.json` y sin modificar `app/config/modulos.json` (ver `DEC-010`).
+- Para auditar de qué capa proviene cada valor de entorno, utilizar `cargar_entorno_con_origen()` en `core/paths.py`.
 
 ### 3.2 Capa de Servicios y CLI
 

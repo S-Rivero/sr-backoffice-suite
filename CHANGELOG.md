@@ -8,15 +8,25 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ## [Unreleased]
 
+---
+
+## [0.2.3] - 2026-12-16
+
+Separación de **Configuración de Usuario** (`%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json`) vs **Configuración de Sistema/Proyecto** (`app/config/entorno.local.json`), orden visual personal desacoplado de `modulos.json` y fix de `gui --check` para rutas externas configurables (`F0.2`).
+
 ### Added
-- **Instalador directo de entorno aislado (`Instalar_Entorno.bat`):** script Windows en ASCII puro + CRLF sin permisos de administrador ni menú interactivo: instala directamente en `%LOCALAPPDATA%\sr-backoffice-suite\.venv` (con fallback automático a `%DIR_SUITE%\.venv` si falla escritura/creación en `%LOCALAPPDATA%`), descarga y usa `uv` portable (`UV_NO_MODIFY_PATH=1`, `uv venv --python 3.12` + `uv pip install -e ./app`) con fallback estándar `python -m venv` / `py -3 -m venv` + `pip install -e ./app`, soporte `--no-pause` / `SR_NO_PAUSE=1` y verificación final `sr_backoffice gui --check`.
-- **Desinstalador incremental seguro (`Desinstalar_Entorno.bat`):** script Windows en ASCII puro + CRLF sin permisos de administrador con 3 escenarios incrementales (`[1]` borra `.venv` local en `%LOCALAPPDATA%`, `[2]` limpia artefactos del proyecto como recién clonado conservando `datos\01..07`, `.env` y `app\config\*.local.json`, `[3]` exige escribir `ELIMINAR`, genera y verifica un backup `.zip` fuera del repo vía `Compress-Archive` + guía `.txt` de reinstalación con `git clone`, y ejecuta `rmdir /s /q` desacoplado desde `%TEMP%`).
-- **Tests de entorno batch y dependencias (`app/tests/test_entorno_bat.py`):** validación automatizada de ASCII puro + CRLF en los 4 scripts `.bat`, búsqueda estricta de 2 niveles `.venv` sin Python del sistema/portable ni `pause` en `_init_env.bat`, instalación directa + fallback + `--no-pause` en `Instalar_Entorno.bat`, auto-instalación en `Iniciar_App.bat`, escenarios incrementales + backup verificado en `Desinstalar_Entorno.bat`, regla `.venv/` en `.gitignore` y auditoría AST de dependencias reales en `app/pyproject.toml`.
+- **Capa de preferencias de usuario (`gui/theme.py`):** nueva función `get_user_prefs_path()` (`config_dir` > `SR_USER_PREFS_FILE` > `%LOCALAPPDATA%\sr-backoffice-suite\user_prefs.json` > fallback `app/config/user_prefs.local.json`), migración automática one-shot de claves `GUI_*` desde `entorno.local.json` hacia `user_prefs.json` (preservando intactas las claves del proyecto), soporte para `GUI_MODULOS_ORDEN`, `calcular_nuevo_orden_modulos_usuario()` y `restaurar_orden_modulos_usuario()` (ver [DEC-010](docs/decisions/DEC-010-separacion-config-usuario-y-sistema.md)).
+- **Separación de rutas internas vs externas en diagnóstico (`gui/scanners.py`):** nuevos helpers `resolver_rutas_internas_gui()` y `resolver_rutas_externas_gui()` para mantener validación estricta de sandbox sobre rutas internas mientras se validan rutas externas configurables (`PROV_ARCHIVE_DIR`, `GOLDEN_MASTER_DIR`, `prov_indice`) sin falsos fallos.
+- **Pruebas unitarias aisladas en `app/tests/test_gui_check.py`:** 4 nuevas pruebas en `tmp_path` cubriendo precedencia de `get_user_prefs_path()`, migración one-shot `entorno.local.json` → `user_prefs.json`, orden visual `GUI_MODULOS_ORDEN` sin alterar `modulos.json` y `gui --check` PASS con `PROV_ARCHIVE_DIR` externo.
 
 ### Changed
-- **Entorno 100% `.venv` y auto-instalación transparente (`app/scripts/_init_env.bat`, `Iniciar_App.bat`):** `_init_env.bat` busca exclusivamente en 2 niveles (`%LOCALAPPDATA%\sr-backoffice-suite\.venv` → `%DIR_SUITE%\.venv`) y sale con `exit /b 1` sin `pause` si falta el entorno; `Iniciar_App.bat` detecta ese estado y dispara automáticamente `Instalar_Entorno.bat --no-pause` antes de reintentar `_init_env.bat` y levantar la GUI.
-- **Auditoría de dependencias y versión en `app/pyproject.toml`:** alineación de `version` a `"0.2.1"` e incorporación explícita de `numpy` y `Pillow` junto a las dependencias declaradas (`pandas`, `openpyxl`, `xlrd`, `python-calamine`, `pypdf`, `pdfplumber`, `nicegui`, `pywebview`).
-- **Documentación (`AGENTS.md`, `README.md`):** actualización de §3.4 Scripts Batch y guía de instalación cero fricción en Windows con `Iniciar_App.bat` / `Instalar_Entorno.bat`.
+- **Desacople de orden visual personal y badges de alcance (`gui/app.py`, `gui/state.py`, `gui/tabs/tab_config.py`):** la sidebar aplica `GUI_MODULOS_ORDEN` sobre el orden default de `modulos.json`; `Configuración & Rutas` muestra badges explícitos `Usuario (Local)`, `Usuario + Proyecto` y `Proyecto (app/config/)`, persiste `GUI #1..#7` en `user_prefs.json` (con botón `Restaurar orden visual`) y reserva `Mover` / `Renombrar` para las carpetas físicas del proyecto.
+- **Versión y desinstalador (`app/pyproject.toml`, `gui/state.py`, `Desinstalar_Entorno.bat`):** actualización de versión a `v0.2.3` / `0.2.3` y actualización de la opción `[1]` de `Desinstalar_Entorno.bat` para indicar explícitamente la limpieza de `.venv`, `tools` y `user_prefs.json` en `%LOCALAPPDATA%\sr-backoffice-suite\`.
+- **Instalación y desinstalación en Windows (heredado de `0.2.2`):**
+  - `Instalar_Entorno.bat` (entorno aislado `.venv` en `%LOCALAPPDATA%` con fallback a `%DIR_SUITE%\.venv`, `uv` portable sin admin + fallback `venv`, `--no-pause` / `SR_NO_PAUSE` y verificación `sr_backoffice gui --check`).
+  - `Desinstalar_Entorno.bat` (3 escenarios incrementales + backup `.zip` verificado + guía `.txt` de reinstalación + borrado desacoplado desde `%TEMP%`).
+  - `app/scripts/_init_env.bat` (2 niveles estrictos `.venv` sin Python del sistema/portable ni `pause`) y auto-instalación transparente en `Iniciar_App.bat`.
+  - Suite `app/tests/test_entorno_bat.py` (ASCII puro + CRLF, reglas batch y auditoría AST de dependencias en `app/pyproject.toml`).
 
 ---
 

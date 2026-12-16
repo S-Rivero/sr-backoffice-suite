@@ -14,9 +14,9 @@ echo ============================================================
 echo.
 echo Seleccione el nivel de limpieza / desinstalacion:
 echo.
-echo   [1] Borrar entorno virtual (.venv) solo en esta maquina
-echo       Elimina: %LOCAL_BASE%
-echo       Conserva: repositorio, configuraciones y datos operativos
+echo   [1] Borrar entorno local (.venv, tools y user_prefs.json) en esta maquina
+echo       Elimina: %LOCAL_BASE% (.venv, tools y user_prefs.json)
+echo       Conserva: repositorio, app\config\*.local.json y datos operativos
 echo.
 echo   [2] Limpiar proyecto como recien clonado (incluye [1])
 echo       Elimina: [1] + .venv/.uv_tools del proyecto, cache tecnica y __pycache__
