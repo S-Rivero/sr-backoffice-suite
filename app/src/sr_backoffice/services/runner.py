@@ -24,6 +24,8 @@ from pathlib import Path
 from typing import Any, Callable, List, Optional
 
 
+from sr_backoffice.core.process_lock import ModuleFileLock, ModuleLockError
+
 LogCallback = Callable[[str], None]
 
 
@@ -152,12 +154,17 @@ class TaskRunner:
     simultáneas o reordenamientos físicos de carpetas en `tab_config.py` durante S4).
     """
 
-    def __init__(self, echo_stdout: bool = True) -> None:
+    def __init__(
+        self,
+        echo_stdout: bool = True,
+        locks_dir: Optional[Path] = None,
+    ) -> None:
         self._lock = threading.Lock()
         self._emit_lock = threading.Lock()
         self._running: bool = False
         self._current_title: Optional[str] = None
         self._echo_stdout = echo_stdout
+        self._locks_dir = locks_dir
 
     @property
     def is_running(self) -> bool:
@@ -197,6 +204,7 @@ class TaskRunner:
         func: Callable[..., Any],
         *args: Any,
         on_log: Optional[LogCallback] = None,
+        lock_modulo: Optional[str] = None,
         **kwargs: Any,
     ) -> ServiceResult:
         """Ejecuta `func(*args, **kwargs)` capturando stdout, stderr y logging."""
@@ -215,6 +223,30 @@ class TaskRunner:
                 )
             self._running = True
             self._current_title = titulo
+
+        file_lock: Optional[ModuleFileLock] = None
+        if lock_modulo:
+            file_lock = ModuleFileLock(
+                modulo=lock_modulo,
+                tarea=titulo,
+                locks_dir=self._locks_dir,
+            )
+            try:
+                file_lock.acquire()
+            except ModuleLockError as lock_exc:
+                self._emit("WARN", lock_exc.resumen, on_log)
+                with self._lock:
+                    self._running = False
+                    self._current_title = None
+                return ServiceResult(
+                    ok=False,
+                    titulo=titulo,
+                    duracion_seg=0.0,
+                    archivos_salida=[],
+                    resumen=lock_exc.resumen,
+                    error="REMOTE_LOCK_ACTIVE",
+                    data=lock_exc.info,
+                )
 
         emit_fn = lambda nivel, msg: self._emit(nivel, msg, on_log)
         out_stream = _CapturedTextStream(emit_fn, nivel_default="INFO")
@@ -286,6 +318,8 @@ class TaskRunner:
                 data=None,
             )
         finally:
+            if file_lock is not None:
+                file_lock.release()
             root_logger.removeHandler(log_handler)
             root_logger.setLevel(prev_level)
             with self._lock:
@@ -298,6 +332,7 @@ class TaskRunner:
         func: Callable[..., Any],
         *args: Any,
         on_log: Optional[LogCallback] = None,
+        lock_modulo: Optional[str] = None,
         **kwargs: Any,
     ) -> ServiceResult:
         """Ejecuta `run_sync` en un hilo de trabajo sin bloquear el event loop de NiceGUI."""
@@ -307,5 +342,6 @@ class TaskRunner:
             func,
             *args,
             on_log=on_log,
+            lock_modulo=lock_modulo,
             **kwargs,
         )

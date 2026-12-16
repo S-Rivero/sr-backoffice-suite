@@ -11,6 +11,23 @@ from sr_backoffice.gui.components.ui_kit import actualizar_status_badge
 from sr_backoffice.services.runner import ServiceResult, TaskRunner
 
 
+def _derivar_lock_modulo(
+    state: Dict[str, Any],
+    funcion: Callable[..., Any],
+) -> Optional[str]:
+    """Deriva el slug de módulo para el lock distribuido a partir de la vista activa o función."""
+    vista = str(state.get("vista_activa") or "").strip()
+    if vista:
+        return "sistema" if vista == "_config" else vista
+
+    mod_name = str(getattr(funcion, "__module__", "") or "")
+    if mod_name.startswith("sr_backoffice."):
+        partes = mod_name.split(".")
+        if len(partes) >= 2 and partes[1] not in ("gui", "services", "core"):
+            return partes[1]
+    return None
+
+
 def crear_ejecutor_tareas(
     state: Dict[str, Any],
     log_console_ref: Dict[str, Any],
@@ -30,6 +47,7 @@ def crear_ejecutor_tareas(
         nombre: str,
         funcion: Callable[..., Any],
         *args: Any,
+        lock_modulo: Optional[str] = None,
         **kwargs: Any,
     ) -> ServiceResult:
         if runner.is_running or state["ejecutando"]:
@@ -92,16 +110,27 @@ def crear_ejecutor_tareas(
                 except Exception:
                     pass
 
+        modulo_lock = (
+            lock_modulo
+            if lock_modulo is not None
+            else _derivar_lock_modulo(state, funcion)
+        )
+
         try:
             res = await runner.run_async(
                 nombre,
                 funcion,
                 *args,
                 on_log=_push_log,
+                lock_modulo=modulo_lock,
                 **kwargs,
             )
-            estado_txt = "OK" if res.ok else ("ERROR" if res.error else "AVISO")
-            tone_final = "ok" if res.ok else ("error" if res.error else "warn")
+            if res.error == "REMOTE_LOCK_ACTIVE":
+                estado_txt = "BLOQUEADO"
+                tone_final = "warn"
+            else:
+                estado_txt = "OK" if res.ok else ("ERROR" if res.error else "AVISO")
+                tone_final = "ok" if res.ok else ("error" if res.error else "warn")
 
             if log_w is not None:
                 log_w.push(
@@ -109,7 +138,9 @@ def crear_ejecutor_tareas(
                 )
 
             resumen_pill = (
-                f"Última: {nombre} · {estado_txt} · {res.duracion_seg:.1f}s"
+                f"🔒 {res.resumen}"
+                if res.error == "REMOTE_LOCK_ACTIVE"
+                else f"Última: {nombre} · {estado_txt} · {res.duracion_seg:.1f}s"
             )
             state["ultima_tarea"] = {
                 "nombre": nombre,
@@ -123,6 +154,13 @@ def crear_ejecutor_tareas(
 
             if res.error == "CONCURRENT_TASK_REJECTED":
                 ui.notify(res.resumen, type="warning")
+            elif res.error == "REMOTE_LOCK_ACTIVE":
+                ui.notify(
+                    f"🔒 {res.resumen}",
+                    type="warning",
+                    icon="lock",
+                    duration=6000,
+                )
             elif res.error:
                 ui.notify(f"Error en {nombre}: {res.error}", type="negative")
             elif not res.ok:

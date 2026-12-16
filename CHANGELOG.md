@@ -10,6 +10,20 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ---
 
+## [0.2.5] - 2026-12-16
+
+Lock distribuido Multi-PC por módulo (`O_CREAT | O_EXCL`) con heartbeat automático, recuperación de locks *stale* y sincronización viva en cabecera (`F0.4`).
+
+### Added
+- **Motor de lock distribuido por módulo (`core/process_lock.py`):** `get_locks_dir()` (`datos/99_Sistema_No_Tocar/_locks` con override `locks_dir` para tests), `ModuleFileLock` (creación atómica `os.O_CREAT | os.O_EXCL`, payload JSON `{modulo, tarea, usuario, equipo, pid, inicio, heartbeat}`, hilo daemon de heartbeat cada `5s` y recuperación automática de locks *stale* `> 30s`), `ModuleLockError` y `listar_locks_activos()` (ver [DEC-012](docs/decisions/DEC-012-lock-distribuido-multipc-por-modulo.md)).
+- **Suite de pruebas aisladas en `app/tests/test_process_lock.py`:** 8 nuevas pruebas en `tmp_path` cubriendo resolución de directorio, adquisición/liberación y payload JSON, colisión en el mismo módulo, paralelismo permitido entre módulos distintos, heartbeat en vivo, recuperación automática de locks *stale*, integración con `TaskRunner` (`run_sync` / `run_async` + `REMOTE_LOCK_ACTIVE`) y retrocompatibilidad sin `lock_modulo`.
+
+### Changed
+- **Capa de servicios retrocompatible (`services/runner.py`):** `TaskRunner.run_sync` y `TaskRunner.run_async` incorporan `lock_modulo: Optional[str] = None`; ante colisión con un lock remoto activo devuelven `ServiceResult(ok=False, error="REMOTE_LOCK_ACTIVE", resumen="Bloqueado por <usuario> en <equipo> (<tarea>)")`.
+- **Integración GUI y sincronización viva (`gui/components/console.py`, `gui/components/header.py`, `gui/state.py`, `app/pyproject.toml`):** `crear_ejecutor_tareas()` deriva `lock_modulo` por módulo y notifica bloqueos remotos (`🔒`); `header.py` agrega polling liviano `ui.timer(3.0)` que muestra locks remotos (`🔒 <equipo> (<usuario>): <tarea>`) y dispara `on_task_complete` al liberarse para refrescar checklists y `Resultados Recientes`; versión actualizada a `v0.2.5` / `0.2.5`.
+
+---
+
 ## [0.2.4] - 2026-12-16
 
 Ventana responsiva para notebooks `1366×768`, control de densidad UI (`GUI_DENSITY`) y estilizado nativo de ventana Win32 (barra Dark/Light + color de cabecera + ícono `SR`) (`F0.3`).
