@@ -1,11 +1,15 @@
 # SR BackOffice Suite — Dependencias Python Unificadas
 pandas
+numpy
 openpyxl
 xlrd
 python-calamine
 pypdf
 pdfplumber
+Pillow
 nicegui
 pywebview
-pyinstaller
+
+# Desarrollo y empaquetado
 pytest
+pyinstaller

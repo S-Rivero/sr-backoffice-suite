@@ -51,11 +51,20 @@ Separación de **Configuración de Usuario** (`%LOCALAPPDATA%\sr-backoffice-suit
 ### Changed
 - **Desacople de orden visual personal y badges de alcance (`gui/app.py`, `gui/state.py`, `gui/tabs/tab_config.py`):** la sidebar aplica `GUI_MODULOS_ORDEN` sobre el orden default de `modulos.json`; `Configuración & Rutas` muestra badges explícitos `Usuario (Local)`, `Usuario + Proyecto` y `Proyecto (app/config/)`, persiste `GUI #1..#7` en `user_prefs.json` (con botón `Restaurar orden visual`) y reserva `Mover` / `Renombrar` para las carpetas físicas del proyecto.
 - **Versión y desinstalador (`app/pyproject.toml`, `gui/state.py`, `Desinstalar_Entorno.bat`):** actualización de versión a `v0.2.3` / `0.2.3` y actualización de la opción `[1]` de `Desinstalar_Entorno.bat` para indicar explícitamente la limpieza de `.venv`, `tools` y `user_prefs.json` en `%LOCALAPPDATA%\sr-backoffice-suite\`.
-- **Instalación y desinstalación en Windows (heredado de `0.2.2`):**
-  - `Instalar_Entorno.bat` (entorno aislado `.venv` en `%LOCALAPPDATA%` con fallback a `%DIR_SUITE%\.venv`, `uv` portable sin admin + fallback `venv`, `--no-pause` / `SR_NO_PAUSE` y verificación `sr_backoffice gui --check`).
-  - `Desinstalar_Entorno.bat` (3 escenarios incrementales + backup `.zip` verificado + guía `.txt` de reinstalación + borrado desacoplado desde `%TEMP%`).
-  - `app/scripts/_init_env.bat` (2 niveles estrictos `.venv` sin Python del sistema/portable ni `pause`) y auto-instalación transparente en `Iniciar_App.bat`.
-  - Suite `app/tests/test_entorno_bat.py` (ASCII puro + CRLF, reglas batch y auditoría AST de dependencias en `app/pyproject.toml`).
+
+---
+
+## [0.2.2] - 2026-12-15
+
+Entorno aislado 100% `.venv` + `uv` (sin permisos de administrador), auto-instalación transparente en `Iniciar_App.bat` y desinstalador incremental seguro con backup `.zip` (`F0`).
+
+### Added
+- **Instalador 1-clic (`Instalar_Entorno.bat`):** aprovisiona un entorno aislado `.venv` en `%LOCALAPPDATA%\sr-backoffice-suite\.venv` (con fallback automático a `%DIR_SUITE%\.venv`), descarga `uv` en modo portable sin modificar `PATH` (con fallback estándar a `venv` + `pip`), soporta `--no-pause` / `SR_NO_PAUSE` y valida el entorno con `sr_backoffice gui --check`.
+- **Desinstalador incremental seguro (`Desinstalar_Entorno.bat`):** 3 escenarios progresivos (`[1]` entorno local, `[2]` limpieza como recién clonado, `[3]` desinstalación completa con backup `.zip` verificado + guía `.txt` de reinstalación + borrado desacoplado desde `%TEMP%`).
+- **Suite `app/tests/test_entorno_bat.py`:** verificación automática de ASCII puro + CRLF, reglas batch y auditoría AST de dependencias declaradas en `app/pyproject.toml`.
+
+### Changed
+- **Arranque 100% aislado (`app/scripts/_init_env.bat`, `Iniciar_App.bat`):** `_init_env.bat` resuelve Python estrictamente en 2 niveles `.venv` (sin fallback al Python del sistema/portable ni `pause`), habilitando la auto-instalación transparente desde `Iniciar_App.bat`.
 
 ---
 
