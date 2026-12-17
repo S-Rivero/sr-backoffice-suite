@@ -135,8 +135,48 @@
     }
   ],
   "bancos": {
-    "entidades_habilitadas": ["galicia", "comafi", "macro", "nacion", "santander"],
-    "patrones_erp_extra": {}
+    "entidades": [
+      {
+        "slug": "galicia",
+        "nombre": "Galicia",
+        "habilitada": true,
+        "adaptador": "galicia",
+        "prefijo_id": "BAN",
+        "extensiones_extracto": [".csv"],
+        "auditoria_pdf": false
+      },
+      {
+        "slug": "comafi",
+        "nombre": "Comafi",
+        "habilitada": true,
+        "adaptador": "comafi",
+        "prefijo_id": "COM",
+        "extensiones_extracto": [".xlsx", ".xls", ".csv"],
+        "auditoria_pdf": true
+      },
+      {
+        "slug": "macro",
+        "nombre": "Macro",
+        "habilitada": true,
+        "adaptador": "macro",
+        "prefijo_id": "MAC",
+        "extensiones_extracto": [".xlsx", ".xls", ".csv"],
+        "auditoria_pdf": false
+      },
+      {
+        "slug": "nacion",
+        "nombre": "Nación",
+        "habilitada": true,
+        "adaptador": "nacion",
+        "prefijo_id": "NAC",
+        "extensiones_extracto": [".xlsx", ".xls", ".csv"],
+        "auditoria_pdf": false
+      }
+    ],
+    "entidades_habilitadas": ["galicia", "comafi", "macro", "nacion"],
+    "patrones_erp_extra": {},
+    "mapeos_banco_extra": {},
+    "perfiles_extracto": {}
   },
   "reglas_excepcionales": {
     "reclasificaciones_comprobantes": [],

@@ -1360,15 +1360,25 @@ def generar_reporte_conciliacion(
 
 
 if __name__ == "__main__":
+    import argparse
+    from sr_backoffice.core.config_negocio import get_bancos_entidades
     from sr_backoffice.conciliacion_bancaria.tool_buscador import buscar_archivos_conciliacion
     from sr_backoffice.conciliacion_bancaria.in_erp import parsear_erp
-    from sr_backoffice.conciliacion_bancaria.in_banco_galicia import parsear_banco_galicia
+    from sr_backoffice.conciliacion_bancaria.registry_bancos import obtener_adaptador
     from sr_backoffice.conciliacion_bancaria.proc_conciliador import conciliar_movimientos
 
-    print("Probando conciliacion_bancaria.out_reporte (v2)...")
-    p_erp, p_ban, per = buscar_archivos_conciliacion("Galicia")
-    res_erp = parsear_erp(p_erp)
-    res_ban = parsear_banco_galicia(p_ban)
+    parser = argparse.ArgumentParser(description="Generador de reporte Excel de Conciliación Bancaria")
+    parser.add_argument("--banco", type=str, default=None, help="Slug o nombre del banco")
+    parser.add_argument("--periodo", type=str, default=None, help="Período YYYY-MM")
+    args = parser.parse_args()
+
+    entidades = get_bancos_entidades(solo_habilitadas=True)
+    banco_obj = args.banco or (entidades[0]["slug"] if entidades else "galicia")
+
+    print(f"Probando conciliacion_bancaria.out_reporte (v2) para '{banco_obj}'...")
+    p_erp, p_ban, per = buscar_archivos_conciliacion(banco_obj, args.periodo)
+    res_erp = parsear_erp(p_erp, banco=banco_obj)
+    res_ban = obtener_adaptador(banco_obj).parsear(p_ban, periodo=per)
     conc = conciliar_movimientos(res_erp, res_ban)
 
     ruta_excel = generar_reporte_conciliacion(conc)

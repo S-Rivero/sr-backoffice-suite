@@ -191,6 +191,28 @@ def asegurar_estructura(
                 sub_path.mkdir(parents=True, exist_ok=True)
                 creadas.append(sub_path)
 
+        if slug == "conciliacion_bancaria":
+            from sr_backoffice.core import config_negocio
+
+            cfg_dir_neg: Optional[Path] = None
+            if (
+                entorno_dir is not None
+                and not os.environ.get(config_negocio.ENV_NEGOCIO_FILE, "").strip()
+                and (Path(entorno_dir) / "negocio.json").exists()
+            ):
+                cfg_dir_neg = Path(entorno_dir)
+            for entidad in config_negocio.get_bancos_entidades(
+                solo_habilitadas=True,
+                config_dir=cfg_dir_neg,
+            ):
+                ent_slug = str(entidad.get("slug", "")).strip().lower()
+                if not ent_slug:
+                    continue
+                ent_path = mod_dir / "1_Entrada" / ent_slug
+                if not ent_path.exists():
+                    ent_path.mkdir(parents=True, exist_ok=True)
+                    creadas.append(ent_path)
+
         if crear_accesos:
             for acc in info.get("accesos_directos", []):
                 clave_ext = acc.get("clave_externa")

@@ -11,6 +11,7 @@ Responsabilidad:
 """
 
 import sys
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 from datetime import date, timedelta
 from decimal import Decimal
@@ -39,56 +40,90 @@ def buscar_subset_leave_k_out(
     tolerancia: Decimal = TOLERANCIA_PREDETERMINADA
 ) -> Optional[List[Any]]:
     """
-    Busca un subconjunto de k in {1, 2, 3} movimientos cuya suma de importes
-    coincida con delta_objetivo +- tolerancia.
-    
+    Busca de forma 100% determinista el subconjunto óptimo de k in {1, 2, 3}
+    movimientos cuya suma de importes coincida con delta_objetivo +- tolerancia.
+
+    Criterio de optimalidad lexicográfica:
+      1. Menor cardinalidad `k` (`k=1` siempre gana sobre `k=2`, y `k=2` sobre `k=3`).
+      2. Menor error absoluto `abs(suma - delta_objetivo)`.
+      3. Menor tupla ordenada de identificadores `tuple(str(i) for i in ids_ordenados)`.
+
     Args:
         movimientos: Lista de tuplas (identificador, importe_absoluto).
         delta_objetivo: Monto objetivo a emparejar (positivo).
         tolerancia: Margen de tolerancia admisible (default $10).
-        
+
     Returns:
-        Lista con los identificadores encontrados, o None si no existe solución.
+        Lista ordenada determinista con los identificadores encontrados, o None si no existe solución.
     """
     if not movimientos or delta_objetivo <= Decimal("0"):
         return None
 
-    # k = 1: Búsqueda directa O(N)
-    for ident, imp in movimientos:
-        if abs(imp - delta_objetivo) <= tolerancia:
-            return [ident]
-
-    # Ordenar por importe para two-pointer / three-pointer
-    sorted_movs = sorted(movimientos, key=lambda x: x[1])
+    sorted_movs = sorted(movimientos, key=lambda x: (x[1], str(x[0])))
+    importes = [m[1] for m in sorted_movs]
     n = len(sorted_movs)
 
-    # k = 2: Two-pointers O(N)
-    left = 0
-    right = n - 1
-    while left < right:
-        s = sorted_movs[left][1] + sorted_movs[right][1]
-        diff = s - delta_objetivo
-        if abs(diff) <= tolerancia:
-            return [sorted_movs[left][0], sorted_movs[right][0]]
-        elif diff < 0:
-            left += 1
-        else:
-            right -= 1
+    # k = 1: Búsqueda exhaustiva O(N)
+    mejor_k1: Optional[Tuple[Tuple[Decimal, Tuple[str, ...]], List[Any]]] = None
+    for ident, imp in sorted_movs:
+        err = abs(imp - delta_objetivo)
+        if err <= tolerancia:
+            clave = (err, (str(ident),))
+            if mejor_k1 is None or clave < mejor_k1[0]:
+                mejor_k1 = (clave, [ident])
+    if mejor_k1 is not None:
+        return mejor_k1[1]
 
-    # k = 3: Three-pointers O(N^2)
+    # k = 2: Búsqueda exacta con poda + bisección O(N log N)
+    mejor_k2: Optional[Tuple[Tuple[Decimal, Tuple[str, ...]], List[Any]]] = None
+    for i in range(n - 1):
+        imp_i = importes[i]
+        if imp_i + importes[i + 1] > delta_objetivo + tolerancia:
+            break
+        if imp_i + importes[n - 1] < delta_objetivo - tolerancia:
+            continue
+        lo_val = delta_objetivo - tolerancia - imp_i
+        hi_val = delta_objetivo + tolerancia - imp_i
+        j_start = bisect_left(importes, lo_val, i + 1, n)
+        j_end = bisect_right(importes, hi_val, j_start, n)
+        for j in range(j_start, j_end):
+            err = abs((imp_i + importes[j]) - delta_objetivo)
+            ids_ord = sorted((sorted_movs[i][0], sorted_movs[j][0]), key=lambda x: str(x))
+            clave = (err, tuple(str(x) for x in ids_ord))
+            if mejor_k2 is None or clave < mejor_k2[0]:
+                mejor_k2 = (clave, ids_ord)
+    if mejor_k2 is not None:
+        return mejor_k2[1]
+
+    # k = 3: Búsqueda exacta con poda + bisección O(N^2 log N)
+    mejor_k3: Optional[Tuple[Tuple[Decimal, Tuple[str, ...]], List[Any]]] = None
     for i in range(n - 2):
-        target_2 = delta_objetivo - sorted_movs[i][1]
-        l = i + 1
-        r = n - 1
-        while l < r:
-            s2 = sorted_movs[l][1] + sorted_movs[r][1]
-            diff2 = s2 - target_2
-            if abs(diff2) <= tolerancia:
-                return [sorted_movs[i][0], sorted_movs[l][0], sorted_movs[r][0]]
-            elif diff2 < 0:
-                l += 1
-            else:
-                r -= 1
+        imp_i = importes[i]
+        if imp_i + importes[i + 1] + importes[i + 2] > delta_objetivo + tolerancia:
+            break
+        if imp_i + importes[n - 2] + importes[n - 1] < delta_objetivo - tolerancia:
+            continue
+        for j in range(i + 1, n - 1):
+            s2 = imp_i + importes[j]
+            if s2 + importes[j + 1] > delta_objetivo + tolerancia:
+                break
+            if s2 + importes[n - 1] < delta_objetivo - tolerancia:
+                continue
+            lo_val = delta_objetivo - tolerancia - s2
+            hi_val = delta_objetivo + tolerancia - s2
+            k_start = bisect_left(importes, lo_val, j + 1, n)
+            k_end = bisect_right(importes, hi_val, k_start, n)
+            for m_idx in range(k_start, k_end):
+                err = abs((s2 + importes[m_idx]) - delta_objetivo)
+                ids_ord = sorted(
+                    (sorted_movs[i][0], sorted_movs[j][0], sorted_movs[m_idx][0]),
+                    key=lambda x: str(x),
+                )
+                clave = (err, tuple(str(x) for x in ids_ord))
+                if mejor_k3 is None or clave < mejor_k3[0]:
+                    mejor_k3 = (clave, ids_ord)
+    if mejor_k3 is not None:
+        return mejor_k3[1]
 
     return None
 
@@ -322,7 +357,7 @@ def construir_bloques_movimientos_completos(
     comps = []
     all_nodes = set(adj.keys())
 
-    for node in all_nodes:
+    for node in sorted(all_nodes):
         if node in visited:
             continue
         comp = []
@@ -331,7 +366,7 @@ def construir_bloques_movimientos_completos(
         while queue:
             curr = queue.pop()
             comp.append(curr)
-            for nbr in adj[curr]:
+            for nbr in sorted(adj[curr]):
                 if nbr not in visited:
                     visited.add(nbr)
                     queue.append(nbr)
@@ -560,15 +595,16 @@ def _conciliar_prestamos_y_neteos_n_a_1(
         rb = df_ban.loc[ib]
         fb, vb = rb["fecha"], rb["importe"]
         cands = []
-        for ia in list(apo_unm):
+        for ia in sorted(apo_unm):
             ra = df_apo.loc[ia]
             if ra["clase"] != "FISCAL_BANCARIO":
                 continue
             diff_d = abs((fb - ra["fecha"]).days) if fb and ra["fecha"] else 999
-            if diff_d <= 1 and abs(ra["importe"] - vb) <= tolerancia_pesos:
-                cands.append((ia, diff_d))
+            diff_imp = abs(ra["importe"] - vb)
+            if diff_d <= 1 and diff_imp <= tolerancia_pesos:
+                cands.append((ia, diff_d, diff_imp, str(ra.get("id_origen", ia))))
         if cands:
-            cands.sort(key=lambda x: x[1])
+            cands.sort(key=lambda x: (x[1], x[2], x[3]))
             registrar_match_operativo([cands[0][0]], [ib], "PRESTAMO_BANCO_GLOBAL_1A1", cands[0][1])
 
     # 1D2. Préstamos / cuotas partidas en Capital + Interés/Gastos (N ERP -> 1 Banco, k=2 luego k=3)
@@ -751,7 +787,7 @@ def conciliar_movimientos(
     # =========================================================================
 
     # 1A. Match 1 a 1 por Número de Comprobante / Cheque e Importe (+- $10)
-    for ia in list(apo_unm):
+    for ia in sorted(apo_unm):
         ra = df_apo.loc[ia]
         if ra["clase"] != "OPERATIVO":
             continue
@@ -759,21 +795,22 @@ def conciliar_movimientos(
         va = ra["importe"]
         if na and na != "0":
             cands = []
-            for ib in list(ban_unm):
+            for ib in sorted(ban_unm):
                 rb = df_ban.loc[ib]
-                if rb["clase"] == "OPERATIVO" and rb["numero"] == na and abs(rb["importe"] - va) <= tolerancia_pesos:
+                diff_imp = abs(rb["importe"] - va)
+                if rb["clase"] == "OPERATIVO" and rb["numero"] == na and diff_imp <= tolerancia_pesos:
                     diff_d = abs((rb["fecha"] - ra["fecha"]).days) if ra["fecha"] and rb["fecha"] else 0
-                    cands.append((ib, diff_d))
+                    cands.append((ib, diff_d, diff_imp, str(rb.get("id_origen", ib))))
             if cands:
-                cands.sort(key=lambda x: x[1])
+                cands.sort(key=lambda x: (x[1], x[2], x[3]))
                 registrar_match_operativo([ia], [cands[0][0]], "OPERATIVO_NRO_IMPORTE", cands[0][1])
 
     # 1B. Match 1 a 1 por Concepto Estándar e Importe (+- $10) en cascada temporal (optimizado con dicts)
-    apo_op_dict = {ia: df_apo.loc[ia].to_dict() for ia in apo_unm if df_apo.loc[ia]["clase"] == "OPERATIVO"}
-    ban_op_dict = {ib: df_ban.loc[ib].to_dict() for ib in ban_unm if df_ban.loc[ib]["clase"] == "OPERATIVO"}
+    apo_op_dict = {ia: df_apo.loc[ia].to_dict() for ia in sorted(apo_unm) if df_apo.loc[ia]["clase"] == "OPERATIVO"}
+    ban_op_dict = {ib: df_ban.loc[ib].to_dict() for ib in sorted(ban_unm) if df_ban.loc[ib]["clase"] == "OPERATIVO"}
     escalones_dias = sorted(list({d for d in [0, 1, 2, 3, 5, 7, ventana_max_dias] if d <= ventana_max_dias}))
     for max_d in escalones_dias:
-        for ia in list(apo_unm):
+        for ia in sorted(apo_unm):
             if ia not in apo_op_dict or ia not in apo_unm:
                 continue
             ra = apo_op_dict[ia]
@@ -781,7 +818,7 @@ def conciliar_movimientos(
             fa = ra["fecha"]
             ca = ra.get("concepto_estandar", "OTROS_OPERATIVOS")
             cands = []
-            for ib in list(ban_unm):
+            for ib in sorted(ban_unm):
                 if ib not in ban_op_dict:
                     continue
                 rb = ban_op_dict[ib]
@@ -791,11 +828,12 @@ def conciliar_movimientos(
                 es_misma_fecha_exacta = (diff == 0)
                 if not (es_mismo_concepto or es_misma_fecha_exacta):
                     continue
-                if abs(rb["importe"] - va) <= tolerancia_pesos:
+                diff_imp = abs(rb["importe"] - va)
+                if diff_imp <= tolerancia_pesos:
                     if diff <= max_d:
-                        cands.append((ib, diff))
+                        cands.append((ib, diff, diff_imp, str(rb.get("id_origen", ib))))
             if cands:
-                cands.sort(key=lambda x: x[1])
+                cands.sort(key=lambda x: (x[1], x[2], x[3]))
                 registrar_match_operativo([ia], [cands[0][0]], f"OPERATIVO_IMPORTE_{cands[0][1]}D", cands[0][1])
 
     # 1C. Match Operativo 1 a N y N a 1 por Fecha y Concepto Estándar
@@ -804,8 +842,8 @@ def conciliar_movimientos(
         conceptos_f = sorted(list({df_apo.loc[ia].get("concepto_estandar", "OTROS_OPERATIVOS") for ia in apo_unm if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f}))
         for c_std in conceptos_f:
             # 1C1. Créditos 1 a N
-            a_creds = [ia for ia in list(apo_unm) if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_apo.loc[ia]["importe"] > Decimal("0")]
-            b_creds = [ib for ib in list(ban_unm) if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_ban.loc[ib]["importe"] > Decimal("0")]
+            a_creds = [ia for ia in sorted(apo_unm) if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_apo.loc[ia]["importe"] > Decimal("0")]
+            b_creds = [ib for ib in sorted(ban_unm) if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_ban.loc[ib]["importe"] > Decimal("0")]
 
             for ia in a_creds:
                 if ia not in apo_unm:
@@ -847,8 +885,8 @@ def conciliar_movimientos(
                     registrar_match_operativo([ia], matched_subset, f"OPERATIVO_1_A_{len(matched_subset)}", 0)
 
             # 1C2. Débitos 1 a N
-            a_debs = [ia for ia in list(apo_unm) if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_apo.loc[ia]["importe"] < Decimal("0")]
-            b_debs = [ib for ib in list(ban_unm) if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_ban.loc[ib]["importe"] < Decimal("0")]
+            a_debs = [ia for ia in sorted(apo_unm) if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_apo.loc[ia]["importe"] < Decimal("0")]
+            b_debs = [ib for ib in sorted(ban_unm) if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib].get("concepto_estandar", "OTROS_OPERATIVOS") == c_std and df_ban.loc[ib]["importe"] < Decimal("0")]
 
             for ia in a_debs:
                 if ia not in apo_unm:
@@ -899,15 +937,15 @@ def conciliar_movimientos(
 
     # 1E. Fallback Batch Operativo (Remanentes de fecha que cuadran en suma global)
     for f in fechas_apo_op:
-        a_creds = [ia for ia in apo_unm if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia]["importe"] > Decimal("0")]
-        b_creds = [ib for ib in ban_unm if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib]["importe"] > Decimal("0")]
+        a_creds = [ia for ia in sorted(apo_unm) if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia]["importe"] > Decimal("0")]
+        b_creds = [ib for ib in sorted(ban_unm) if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib]["importe"] > Decimal("0")]
         sum_a_c = sum((df_apo.loc[ia]["importe"] for ia in a_creds), Decimal("0"))
         sum_b_c = sum((df_ban.loc[ib]["importe"] for ib in b_creds), Decimal("0"))
         if a_creds and b_creds and abs(sum_a_c - sum_b_c) <= tolerancia_pesos:
             registrar_match_operativo(a_creds, b_creds, "OPERATIVO_BATCH_CREDITOS", 0)
 
-        a_debs = [ia for ia in apo_unm if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia]["importe"] < Decimal("0")]
-        b_debs = [ib for ib in ban_unm if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib]["importe"] < Decimal("0")]
+        a_debs = [ia for ia in sorted(apo_unm) if df_apo.loc[ia]["clase"] == "OPERATIVO" and df_apo.loc[ia]["fecha"] == f and df_apo.loc[ia]["importe"] < Decimal("0")]
+        b_debs = [ib for ib in sorted(ban_unm) if df_ban.loc[ib]["clase"] == "OPERATIVO" and df_ban.loc[ib]["fecha"] == f and df_ban.loc[ib]["importe"] < Decimal("0")]
         sum_a_d = sum((df_apo.loc[ia]["importe"] for ia in a_debs), Decimal("0"))
         sum_b_d = sum((df_ban.loc[ib]["importe"] for ib in b_debs), Decimal("0"))
         if a_debs and b_debs and abs(sum_a_d - sum_b_d) <= tolerancia_pesos:
@@ -918,8 +956,8 @@ def conciliar_movimientos(
     # =========================================================================
     fechas_fisc_apo = sorted(list({df_apo.loc[ia]["fecha"] for ia in apo_unm if df_apo.loc[ia]["clase"] == "FISCAL_BANCARIO" and df_apo.loc[ia]["fecha"]}))
     for f in fechas_fisc_apo:
-        items_a = [ia for ia in list(apo_unm) if df_apo.loc[ia]["clase"] == "FISCAL_BANCARIO" and df_apo.loc[ia]["fecha"] == f]
-        items_b = [ib for ib in list(ban_unm) if df_ban.loc[ib]["clase"] == "FISCAL_BANCARIO" and df_ban.loc[ib]["fecha"] == f]
+        items_a = [ia for ia in sorted(apo_unm) if df_apo.loc[ia]["clase"] == "FISCAL_BANCARIO" and df_apo.loc[ia]["fecha"] == f]
+        items_b = [ib for ib in sorted(ban_unm) if df_ban.loc[ib]["clase"] == "FISCAL_BANCARIO" and df_ban.loc[ib]["fecha"] == f]
         if not items_a or not items_b:
             continue
         items_a.sort(key=lambda ia: abs(df_apo.loc[ia]["importe"]), reverse=True)
@@ -1037,8 +1075,8 @@ def conciliar_movimientos(
     # =========================================================================
     # PASO 2B: CONCILIACIÓN FISCAL MENSUAL POR GRUPOS Y ASIENTOS GLOBALES
     # =========================================================================
-    rem_fisc_apo = [ia for ia in list(apo_unm) if df_apo.loc[ia]["clase"] == "FISCAL_BANCARIO"]
-    rem_fisc_ban = [ib for ib in list(ban_unm) if df_ban.loc[ib]["clase"] == "FISCAL_BANCARIO"]
+    rem_fisc_apo = [ia for ia in sorted(apo_unm) if df_apo.loc[ia]["clase"] == "FISCAL_BANCARIO"]
+    rem_fisc_ban = [ib for ib in sorted(ban_unm) if df_ban.loc[ib]["clase"] == "FISCAL_BANCARIO"]
 
     if rem_fisc_apo and rem_fisc_ban:
         # 1. Agrupaciones canónicas estándar (Impuestos vs Gastos Financieros)
@@ -1396,16 +1434,21 @@ def conciliar_movimientos(
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Motor de Conciliación Bancaria v2 (Pipeline 4 Etapas)")
-    parser.add_argument("--test", action="store_true", help="Ejecuta smoke test sobre muestra de Agosto")
+    parser.add_argument("--banco", type=str, default=None, help="Slug o nombre de entidad bancaria")
+    parser.add_argument("--periodo", type=str, default=None, help="Período YYYY-MM")
+    parser.add_argument("--test", action="store_true", help="Ejecuta smoke test sobre la entidad seleccionada")
     args = parser.parse_args()
 
+    from sr_backoffice.core.config_negocio import get_bancos_entidades
     from sr_backoffice.conciliacion_bancaria.tool_buscador import buscar_archivos_conciliacion
     from sr_backoffice.conciliacion_bancaria.in_erp import parsear_erp
-    from sr_backoffice.conciliacion_bancaria.in_banco_galicia import parsear_banco_galicia
+    from sr_backoffice.conciliacion_bancaria.registry_bancos import obtener_adaptador
 
-    p_erp, p_ban, per = buscar_archivos_conciliacion("Galicia")
-    res_erp = parsear_erp(p_erp)
-    res_ban = parsear_banco_galicia(p_ban)
+    entidades = get_bancos_entidades(solo_habilitadas=True)
+    banco_obj = args.banco or (entidades[0]["slug"] if entidades else "galicia")
+    p_erp, p_ban, per = buscar_archivos_conciliacion(banco_obj, args.periodo)
+    res_erp = parsear_erp(p_erp, banco=banco_obj)
+    res_ban = obtener_adaptador(banco_obj).parsear(p_ban, periodo=per)
 
     print(f"Conciliando {res_ban['banco']} - Período: {per} (v2 - Pipeline 4 Etapas)...")
     resultado = conciliar_movimientos(res_erp, res_ban)

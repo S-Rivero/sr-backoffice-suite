@@ -7,9 +7,16 @@ Estandarización → Segregación Operativos vs Impuestos/Comisiones → Motor C
 """
 
 from sr_backoffice.conciliacion_bancaria import cfg_mapeador
+from sr_backoffice.conciliacion_bancaria import registry_bancos
 from sr_backoffice.conciliacion_bancaria import run_conciliador
+from sr_backoffice.conciliacion_bancaria.registry_bancos import (
+    AdaptadorBancoPerfil,
+    listar_adaptadores,
+    obtener_adaptador,
+    obtener_extensiones_banco,
+    registrar_adaptador,
+)
 from sr_backoffice.conciliacion_bancaria.run_conciliador import (
-    REGISTRO_PARSERS_BANCO,
     ejecutar_conciliacion,
     ejecutar_todos_los_listos,
 )
@@ -18,8 +25,13 @@ from sr_backoffice.conciliacion_bancaria.out_reporte import generar_reporte_conc
 
 __all__ = [
     "cfg_mapeador",
+    "registry_bancos",
     "run_conciliador",
-    "REGISTRO_PARSERS_BANCO",
+    "AdaptadorBancoPerfil",
+    "listar_adaptadores",
+    "obtener_adaptador",
+    "obtener_extensiones_banco",
+    "registrar_adaptador",
     "ejecutar_conciliacion",
     "ejecutar_todos_los_listos",
     "conciliar_movimientos",

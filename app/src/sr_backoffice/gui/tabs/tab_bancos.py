@@ -1,14 +1,20 @@
 """
-SR BackOffice Suite — Pestaña 01: Conciliación Bancaria (Multientidad).
+SR BackOffice Suite — Pestaña 01: Conciliación Bancaria (Multientidad 100% Dinámica).
 """
 
 from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
-from sr_backoffice.core.config_negocio import get_bancos_config, get_erp_config
+from sr_backoffice.conciliacion_bancaria.registry_bancos import obtener_extensiones_banco
+from sr_backoffice.conciliacion_bancaria.tool_auditor_pdf import soporta_auditoria_pdf
+from sr_backoffice.core.config_negocio import (
+    get_banco_entidad,
+    get_bancos_entidades,
+    get_erp_config,
+)
 from sr_backoffice.core.paths import get_module_dir, get_path
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.module_flow import render_bloque_resultados
@@ -20,10 +26,7 @@ from sr_backoffice.gui.components.ui_kit import (
 )
 from sr_backoffice.gui.components.upload_modal import abrir_modal_carga
 from sr_backoffice.gui.scanners import escanear_disponibilidad_bancos
-from sr_backoffice.gui.state import BANCOS_BASE
 from sr_backoffice.services import cargar_modulo_servicio, ejecutar_servicio
-
-_PERIODOS_CB = ["Auto (Detectar)", "2026-07", "2026-08", "2026-09", "2026-10"]
 
 
 def _erp_label() -> str:
@@ -44,15 +47,24 @@ def _erp_prefijo_ejemplo() -> str:
     return "erp"
 
 
-def _bancos_opciones() -> list[str]:
+def _entidades_habilitadas() -> List[Dict[str, Any]]:
     try:
-        ent = get_bancos_config().get("entidades_habilitadas", [])
-        opts = [str(b).strip().capitalize() for b in ent if str(b).strip()]
-        if opts:
-            return opts
+        return get_bancos_entidades(solo_habilitadas=True)
     except Exception:
-        pass
-    return list(BANCOS_BASE)
+        return []
+
+
+def _calcular_opciones_periodo(
+    state: Dict[str, Any],
+    filas_disp: List[Dict[str, Any]],
+) -> List[str]:
+    """Construye opciones de período dinámicas: Auto + períodos en disco + período global."""
+    periodos = {str(f["periodo"]) for f in filas_disp if f.get("periodo")}
+    anio = str(state.get("anio") or "").strip()
+    mes = str(state.get("mes") or "").strip().zfill(2)
+    if anio and mes:
+        periodos.add(f"{anio}-{mes}")
+    return ["Auto (Detectar)", *sorted(periodos, reverse=True)]
 
 
 def construir_tab_bancos(
@@ -66,12 +78,35 @@ def construir_tab_bancos(
     erp_nom = _erp_label()
     erp_upper = erp_nom.upper()
     erp_pref = _erp_prefijo_ejemplo()
-    bancos_opts = _bancos_opciones()
-    bancos_lista_txt = ", ".join(bancos_opts)
+    entidades = _entidades_habilitadas()
+    bancos_opciones_map: Dict[str, str] = {
+        e["slug"]: str(e.get("nombre") or e["slug"].title()) for e in entidades
+    }
+    bancos_slugs = list(bancos_opciones_map.keys())
+    bancos_lista_txt = ", ".join(bancos_opciones_map.values()) if bancos_opciones_map else "Sin entidades"
     dir_resultados = get_path("conciliacion_bancaria", "2_Resultados")
 
-    if state.get("banco_sel") not in bancos_opts and bancos_opts:
-        state["banco_sel"] = bancos_opts[0]
+    # Resolver selección inicial de banco dinámicamente
+    sel_actual = state.get("banco_sel")
+    if sel_actual not in bancos_opciones_map:
+        ent_match = get_banco_entidad(str(sel_actual or "")) if sel_actual else None
+        if ent_match and ent_match["slug"] in bancos_opciones_map:
+            state["banco_sel"] = ent_match["slug"]
+        else:
+            state["banco_sel"] = bancos_slugs[0] if bancos_slugs else ""
+
+    filas_iniciales = escanear_disponibilidad_bancos()
+    periodos_opts = _calcular_opciones_periodo(state, filas_iniciales)
+    if state.get("cb_periodo_sel") not in periodos_opts:
+        state["cb_periodo_sel"] = "Auto (Detectar)"
+
+    def _slug_y_nombre_sel() -> tuple[str, str]:
+        slug = str(state.get("banco_sel") or (bancos_slugs[0] if bancos_slugs else "")).strip().lower()
+        nombre = bancos_opciones_map.get(slug)
+        if not nombre:
+            ent = get_banco_entidad(slug)
+            nombre = str(ent["nombre"]) if ent and ent.get("nombre") else slug.replace("_", " ").title()
+        return slug, nombre
 
     def _periodo_prefijo_banco() -> str:
         per_sel = str(state.get("cb_periodo_sel") or "")
@@ -80,10 +115,14 @@ def construir_tab_bancos(
         return f"{state['anio']}_{str(state['mes']).zfill(2)}"
 
     def _abrir_carga_banco() -> None:
-        banco = str(state.get("banco_sel") or "Galicia")
-        banco_slug = banco.lower()
+        banco_slug, banco_nombre = _slug_y_nombre_sel()
+        if not banco_slug:
+            ui.notify("No hay entidades bancarias habilitadas en config_negocio.", type="warning")
+            return
         dest_dir = get_path("conciliacion_bancaria", f"1_Entrada/{banco_slug}")
         per_tag = _periodo_prefijo_banco()
+        exts_banco = list(obtener_extensiones_banco(banco_slug))
+        exts_lbl = " / ".join(exts_banco)
 
         with ui.dialog() as dlg_tipo, ui.card().classes(
             "sr-dialog-card p-5 w-[440px] max-w-[95vw] gap-3"
@@ -91,7 +130,7 @@ def construir_tab_bancos(
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
                     ui.icon("cloud_upload", size="20px", color="primary")
-                    ui.label(f"Cargar insumo — {banco}").classes(
+                    ui.label(f"Cargar insumo — {banco_nombre}").classes(
                         "font-bold sr-heading text-sm"
                     )
                 ui.button(icon="close", on_click=dlg_tipo.close).props(
@@ -99,29 +138,32 @@ def construir_tab_bancos(
                 ).classes("sr-muted")
 
             ui.label(
-                f"Elegí qué archivo querés subir para {banco} (período {per_tag.replace('_', '-')}):"
+                f"Elegí qué archivo querés subir para {banco_nombre} (período {per_tag.replace('_', '-')}):"
             ).classes("text-xs sr-muted")
 
-            opciones_insumo = (
+            opciones_insumo: List[tuple[str, str, list[str], str]] = [
                 (
                     f"Reporte {erp_nom} (.xls / .xlsx)",
                     f"{per_tag}-{erp_pref}-{banco_slug}",
                     [".xls", ".xlsx"],
-                    f"Mayor / reporte {erp_nom} de cuenta bancaria {banco}.",
+                    f"Mayor / reporte {erp_nom} de cuenta bancaria {banco_nombre}.",
                 ),
                 (
-                    f"Extracto Bancario {banco} (.csv / .xlsx)",
-                    f"{per_tag}-Movimientos-{banco}",
-                    [".csv", ".xlsx", ".xls"],
-                    f"Extracto de movimientos descargado del homebanking {banco}.",
+                    f"Extracto Bancario {banco_nombre} ({exts_lbl})",
+                    f"{per_tag}-Movimientos-{banco_slug}",
+                    exts_banco,
+                    f"Extracto de movimientos descargado del homebanking {banco_nombre} ({exts_lbl}).",
                 ),
-                (
-                    f"Resumen Oficial PDF {banco} (.pdf)",
-                    f"{per_tag}-ResumenCuenta-{banco}",
-                    [".pdf"],
-                    f"Resumen mensual PDF oficial de {banco} para auditoría.",
-                ),
-            )
+            ]
+            if soporta_auditoria_pdf(banco_slug):
+                opciones_insumo.append(
+                    (
+                        f"Resumen Oficial PDF {banco_nombre} (.pdf)",
+                        f"{per_tag}-ResumenCuenta-{banco_slug}",
+                        [".pdf"],
+                        f"Resumen mensual PDF oficial de {banco_nombre} para auditoría preventiva.",
+                    )
+                )
 
             for lbl_opt, pref_opt, exts_opt, desc_opt in opciones_insumo:
 
@@ -133,7 +175,7 @@ def construir_tab_bancos(
                 ) -> None:
                     dlg_tipo.close()
                     abrir_modal_carga(
-                        titulo=f"{banco} — {t}",
+                        titulo=f"{banco_nombre} — {t}",
                         destino_dir=dest_dir,
                         prefijo_fijo=pf,
                         extensiones=ex,
@@ -153,8 +195,8 @@ def construir_tab_bancos(
         emoji="🏛️",
         titulo="Conciliación Bancaria Unificada",
         subtitulo=(
-            f"Cruza {erp_nom} (.xls/.xlsx) vs Extractos (.csv/.xlsx) para "
-            f"{bancos_lista_txt} con Leave-k-Out y auditoría PDF."
+            f"Cruza {erp_nom} (.xls/.xlsx) vs Extractos tabulares para "
+            f"{bancos_lista_txt} con Leave-k-Out determinista y auditoría PDF."
         ),
         periodo_badge=("Auto / Selector propio", "info"),
         folder_buttons=[
@@ -178,7 +220,7 @@ def construir_tab_bancos(
         banco_target: Optional[str] = None,
         periodo_target: Optional[str] = None,
     ) -> bool:
-        banco_proc = banco_target or state["banco_sel"]
+        banco_proc = banco_target or _slug_y_nombre_sel()[0]
         if periodo_target:
             per_proc = periodo_target
         elif state["cb_periodo_sel"] == "Auto (Detectar)":
@@ -212,7 +254,7 @@ def construir_tab_bancos(
             try:
                 ejecutar_servicio(
                     "bancos.conciliar",
-                    banco=item["banco"],
+                    banco=item.get("banco_slug") or item["banco"],
                     periodo=item["periodo"],
                     tolerancia_pesos=Decimal(str(state["cb_tolerancia"])),
                     ventana_dias=int(state["cb_ventana"]),
@@ -225,34 +267,36 @@ def construir_tab_bancos(
         print(f"\n[FIN BATCH] Completados {exitos} de {len(listos)} períodos.")
         return exitos > 0
 
-    def run_auditar_pdf_comafi() -> bool:
+    def run_auditar_pdf_seleccionado() -> bool:
+        banco_slug, banco_nombre = _slug_y_nombre_sel()
+        if not soporta_auditoria_pdf(banco_slug):
+            print(f"[AVISO] La entidad '{banco_nombre}' no tiene auditoría PDF habilitada.")
+            return False
+
         mod_aud = cargar_modulo_servicio("sr_backoffice.conciliacion_bancaria.tool_auditor_pdf")
         mod_bus = cargar_modulo_servicio("sr_backoffice.conciliacion_bancaria.tool_buscador")
-        dir_comafi = get_path("conciliacion_bancaria", "1_Entrada/comafi")
         periodo_obj = (
             None if state["cb_periodo_sel"] == "Auto (Detectar)" else state["cb_periodo_sel"]
         )
-        pdf_p = mod_bus.buscar_pdf_resumen("Comafi", periodo_obj)
-        if not pdf_p:
-            pdf_p = dir_comafi / "2026_09-ResumenCuenta-Comafi.pdf"
+        pdf_p = mod_bus.buscar_pdf_resumen(banco_slug, periodo_obj)
+        if not pdf_p or not pdf_p.exists():
+            print(f"[ERROR] No se encontró resumen PDF oficial para {banco_nombre} (período: {periodo_obj or 'automático'}).")
+            return False
         try:
-            _, ext_p, per_det = mod_bus.buscar_archivos_conciliacion("Comafi", periodo_obj)
-        except Exception:
-            ext_p = dir_comafi / "2026_09-Movimientos-Comafi.xlsx"
-            per_det = periodo_obj or "2026-09"
+            _, ext_p, per_det = mod_bus.buscar_archivos_conciliacion(banco_slug, periodo_obj)
+        except Exception as err:
+            print(f"[ERROR] No se pudo localizar el extracto tabular de {banco_nombre}: {err}")
+            return False
 
-        if pdf_p and pdf_p.exists() and ext_p.exists():
-            audit = ejecutar_servicio(
-                "bancos.auditar_pdf",
-                ext_p,
-                pdf_p,
-                banco="Comafi",
-                periodo=per_det,
-            )
-            mod_aud.imprimir_informe_auditoria(audit)
-            return True
-        print(f"[ERROR] Archivos no encontrados para auditoría PDF: {pdf_p} / {ext_p}")
-        return False
+        audit = ejecutar_servicio(
+            "bancos.auditar_pdf",
+            ext_p,
+            pdf_p,
+            banco=banco_slug,
+            periodo=per_det,
+        )
+        mod_aud.imprimir_informe_auditoria(audit)
+        return True
 
     # --- TARJETA 1: SELECTORES Y EJECUCIÓN MANUAL ---
     with section_card():
@@ -266,17 +310,25 @@ def construir_tab_bancos(
                 ).classes("text-xs sr-muted")
             ui.icon("account_balance", size="26px", color="primary")
 
+        btn_auditar_pdf_ref: Dict[str, Any] = {"btn": None}
+
+        def _on_banco_change(e: Any) -> None:
+            state["banco_sel"] = e.value
+            btn = btn_auditar_pdf_ref.get("btn")
+            if btn is not None:
+                btn.set_visibility(soporta_auditoria_pdf(str(e.value or "")))
+
         with ui.row().classes("w-full items-center gap-3 sr-card-alt p-3 flex-wrap"):
             ui.label("Banco:").classes("text-xs font-semibold sr-muted")
             ui.select(
-                options=bancos_opts,
+                options=bancos_opciones_map,
                 value=state["banco_sel"],
-                on_change=lambda e: state.update({"banco_sel": e.value}),
-            ).props("dense options-dense outlined").classes("w-36 text-xs")
+                on_change=_on_banco_change,
+            ).props("dense options-dense outlined").classes("w-40 text-xs")
 
             ui.label("Período:").classes("text-xs font-semibold sr-muted ml-2")
             ui.select(
-                options=_PERIODOS_CB,
+                options=periodos_opts,
                 value=state["cb_periodo_sel"],
                 on_change=lambda e: state.update({"cb_periodo_sel": e.value}),
             ).props("dense options-dense outlined").classes("w-36 text-xs")
@@ -298,7 +350,7 @@ def construir_tab_bancos(
                 "Conciliar Selección Actual",
                 icon="play_arrow",
                 on_click=lambda: ejecutar_tarea(
-                    f"Conciliación {state['banco_sel']}", run_conciliacion_bancaria
+                    f"Conciliación {_slug_y_nombre_sel()[1]}", run_conciliacion_bancaria
                 ),
             ).props("color=primary no-caps").classes("flex-1 text-xs font-bold")
 
@@ -316,17 +368,21 @@ def construir_tab_bancos(
                 on_click=_abrir_carga_banco,
             ).props("outline color=primary dense no-caps").classes("text-xs font-semibold px-3")
 
-            ui.button(
-                "Auditar Resumen PDF (Comafi)",
+            btn_pdf = ui.button(
+                "Auditar Resumen PDF",
                 icon="verified",
-                on_click=lambda: ejecutar_tarea("Auditoría PDF Oficial", run_auditar_pdf_comafi),
-            ).props("outline color=secondary no-caps").classes("text-xs font-semibold")
+                on_click=lambda: ejecutar_tarea(
+                    f"Auditoría PDF {_slug_y_nombre_sel()[1]}", run_auditar_pdf_seleccionado
+                ),
+            ).props("outline color=secondary dense no-caps").classes("text-xs font-semibold")
+            btn_pdf.set_visibility(soporta_auditoria_pdf(_slug_y_nombre_sel()[0]))
+            btn_auditar_pdf_ref["btn"] = btn_pdf
 
             ui.button(
                 "Entrada del Banco",
                 icon="folder",
                 on_click=lambda: abrir_path_so(
-                    get_path("conciliacion_bancaria", f"1_Entrada/{state['banco_sel'].lower()}"),
+                    get_path("conciliacion_bancaria", f"1_Entrada/{_slug_y_nombre_sel()[0]}"),
                     True,
                     ui.notify,
                 ),
@@ -354,7 +410,7 @@ def construir_tab_bancos(
             cnt_conciliados = sum(1 for f in filas_disp if f["conciliado"])
 
             with ui.row().classes("w-full gap-2 mb-2 flex-wrap"):
-                status_badge(f"🏦 {len(bancos_opts)} Entidades Habilitadas", tone="primary")
+                status_badge(f"🏦 {len(bancos_slugs)} Entidades Habilitadas", tone="primary")
                 status_badge(f"✅ {cnt_listos} Listos", tone="ok")
                 status_badge(f"📊 {cnt_conciliados} Reportes Generados", tone="info")
                 status_badge(f"⚠️ {cnt_incompletos} Pendientes", tone="warn")
@@ -365,7 +421,7 @@ def construir_tab_bancos(
                     titulo="Sin insumos bancarios detectados",
                     descripcion=(
                         f"Cargá los extractos bancarios y reportes {erp_nom} con '+ Cargar insumos' "
-                        "o en 1_Entrada/<banco>/ y presioná Actualizar."
+                        "o en 1_Entrada/<entidad>/ y presioná Actualizar."
                     ),
                 )
                 return
@@ -422,14 +478,14 @@ def construir_tab_bancos(
 
                         with ui.row().classes("items-center gap-1.5"):
                             if f["estado"] == "LISTO":
-                                b_nom, p_nom = f["banco"], f["periodo"]
+                                b_slug, b_nom, p_nom = f.get("banco_slug") or f["banco"], f["banco"], f["periodo"]
                                 ui.button(
                                     "Conciliar",
                                     icon="play_arrow",
-                                    on_click=lambda b=b_nom, p=p_nom: ejecutar_tarea(
-                                        f"Conciliación {b} ({p})",
+                                    on_click=lambda bs=b_slug, bn=b_nom, p=p_nom: ejecutar_tarea(
+                                        f"Conciliación {bn} ({p})",
                                         run_conciliacion_bancaria,
-                                        b,
+                                        bs,
                                         p,
                                     ),
                                 ).props("color=primary dense no-caps").classes("text-xs px-2.5")
@@ -459,8 +515,9 @@ def construir_tab_bancos(
         log_console_ref=log_console_ref,
     )
 
-    # --- TARJETA GUÍA PRÁCTICA DE CARGA ---
+    # --- TARJETA GUÍA PRÁCTICA DE CARGA (100% DINÁMICA) ---
     dir_cb_rel = get_module_dir("conciliacion_bancaria").name
+    per_ej = f"{state['anio']}_{str(state['mes']).zfill(2)}"
     with section_card("p-4"):
         with ui.row().classes("items-center gap-2"):
             ui.icon("info", color="warning", size="18px")
@@ -468,12 +525,16 @@ def construir_tab_bancos(
                 "font-bold sr-heading text-xs"
             )
         with ui.column().classes("gap-1 pl-4 text-xs sr-muted"):
+            for ent in entidades[:3]:
+                e_slug = ent["slug"]
+                e_nom = ent["nombre"]
+                e_exts = " / ".join(obtener_extensiones_banco(e_slug))
+                pdf_txt = " + Resumen PDF opcional" if soporta_auditoria_pdf(e_slug) else ""
+                ui.label(
+                    f"• {e_nom}: {dir_cb_rel}/1_Entrada/{e_slug}/ "
+                    f"(ej. {per_ej}-{erp_pref}-{e_slug}.xlsx + extracto {e_exts}{pdf_txt})."
+                )
             ui.label(
-                f"• Galicia: {dir_cb_rel}/1_Entrada/galicia/ (ej. 2026_10-{erp_pref}-galicia.xls + 2026_10-Movimientos-Galicia.csv)."
-            )
-            ui.label(
-                f"• Comafi: {dir_cb_rel}/1_Entrada/comafi/ (extracto .xlsx + {erp_nom} .xls + Resumen PDF opcional)."
-            )
-            ui.label(
-                f"• Entidades habilitadas: {bancos_lista_txt} en {dir_cb_rel}/1_Entrada/<entidad>/."
+                f"• Entidades habilitadas ({len(entidades)}): {bancos_lista_txt} en "
+                f"{dir_cb_rel}/1_Entrada/<entidad>/."
             )

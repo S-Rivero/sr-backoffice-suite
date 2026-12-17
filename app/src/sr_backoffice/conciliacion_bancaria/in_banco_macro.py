@@ -17,68 +17,41 @@ import pandas as pd
 
 from sr_backoffice.conciliacion_bancaria.in_banco_universal import (
     AdaptadorBancoBase,
+    clasificar_movimiento_estandar,
     parsear_decimal_universal,
     parsear_fecha_universal,
     limpiar_numero_universal,
 )
+
+_REGLAS_CAUSALES_MACRO: List[Dict[str, Any]] = [
+    {"causal": "1684", "clase": "FISCAL_BANCARIO", "categoria": "IMP_LEY25413", "comprobante": "IMPUESTO"},
+    {"causal": "1469", "clase": "FISCAL_BANCARIO", "categoria": "IMP_IIBB", "comprobante": "IMPUESTO"},
+    {"causales": ["4", "5"], "clase": "FISCAL_BANCARIO", "categoria": "INTERES", "comprobante": "INTERES"},
+    {"causal": "1693", "clase": "OPERATIVO", "categoria": "SUELDOS", "comprobante": "SUELDOS"},
+]
 
 
 class AdaptadorBancoMacro(AdaptadorBancoBase):
     """
     Adaptador especializado para extractos de Banco Macro (.xls).
     """
+    slug: str = "macro"
     banco_nombre: str = "Macro"
     prefijo_id: str = "MAC"
     cronologia_descendente: bool = True
+    extensiones_extracto: Tuple[str, ...] = (".xlsx", ".xls", ".csv")
+    soporta_auditoria_pdf: bool = False
 
     def clasificar(self, concepto_raw: str, causal: str = "") -> Tuple[str, str, str]:
         """
-        Clasifica un movimiento de Banco Macro en (clase, categoria, tipo_comprobante).
+        Clasifica un movimiento de Banco Macro en (clase, categoria, tipo_comprobante)
+        combinando sus causales propios con la taxonomía estándar universal.
         """
-        c_upper = (concepto_raw or "").strip().upper()
-        causal_str = str(causal).strip()
-
-        # 1. Impuestos Ley 25413 (Causal 1684 común en Macro)
-        if "25413" in c_upper or causal_str == "1684":
-            return "FISCAL_BANCARIO", "IMP_LEY25413", "IMPUESTO"
-
-        # 2. Impuestos provinciales (IIBB / SIRCREB) (Causal 1469 común en Macro)
-        if any(k in c_upper for k in ["ING BRUTOS", "INGRESOS BRUTOS", "SIRCREB", "IIBB"]) or causal_str == "1469":
-            return "FISCAL_BANCARIO", "IMP_IIBB", "IMPUESTO"
-
-        # 3. Impuesto de Sellos
-        if "SELLOS" in c_upper:
-            return "FISCAL_BANCARIO", "IMP_SELLOS", "IMPUESTO"
-
-        # 4. IVA
-        if "IVA" in c_upper:
-            return "FISCAL_BANCARIO", "IMP_IVA", "IMPUESTO"
-
-        # 5. Comisiones bancarias / mantenimiento
-        if any(k in c_upper for k in ["MANTENIMIENTO", "COMISION", "COM.", "PAQUETE"]):
-            return "FISCAL_BANCARIO", "COMISION", "COMISION"
-
-        # 6. Intereses por adelanto / descubierto (Causales 4 y 5 comunes en Macro)
-        if any(k in c_upper for k in ["INTER.", "INTERES", "ADEL.CC"]) or causal_str in ("4", "5"):
-            return "FISCAL_BANCARIO", "INTERES", "INTERES"
-
-        # 7. Operaciones comerciales / de nómina
-        if any(k in c_upper for k in ["REMUNERACIONES", "HABERES", "SUELDOS"]) or causal_str == "1693":
-            return "OPERATIVO", "SUELDOS", "SUELDOS"
-
-        if "TARJETA" in c_upper or "VISA" in c_upper:
-            return "OPERATIVO", "PAGO_VISA", "VISA"
-
-        if any(k in c_upper for k in ["TRANSF", "DATANET"]):
-            return "OPERATIVO", "TRANSFERENCIAS", "TRF"
-
-        if "AFIP" in c_upper or "ARCA" in c_upper:
-            return "OPERATIVO", "SERVICIOS_Y_MORATORIAS", "PAGO_SERV"
-
-        if "PRESTAMO" in c_upper:
-            return "OPERATIVO", "PRESTAMO_BANCARIO", "PRESTAMO"
-
-        return "OPERATIVO", "OPERATIVO", "MOV_BANC"
+        return clasificar_movimiento_estandar(
+            concepto_raw,
+            causal=causal,
+            reglas_extra=_REGLAS_CAUSALES_MACRO,
+        )
 
     def extraer_movimientos_crudos(
         self, df_raw: pd.DataFrame, periodo: Optional[str]

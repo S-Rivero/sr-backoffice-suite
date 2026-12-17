@@ -16,6 +16,7 @@ from typing import Optional, Dict, Any, List, Tuple
 from collections import defaultdict
 import pandas as pd
 
+from sr_backoffice.core.decimal_utils import redondear_moneda
 from sr_backoffice.conciliacion_bancaria.tool_buscador import extraer_periodo_de_nombre
 from sr_backoffice.conciliacion_bancaria.cfg_mapeador import resolver_concepto_estandar_banco
 
@@ -36,6 +37,16 @@ COLUMNAS_CANONICAS = [
     "concepto_estandar",
     "saldo",
     "origen",
+]
+
+COLUMNAS_OPCIONALES_TRAZABILIDAD = [
+    "operacion_base",
+    "nombre_operacion",
+    "doc_prestamo",
+    "monto_base",
+    "mov_idx",
+    "grupo_concepto",
+    "concepto_raw",
 ]
 
 CLASES_VALIDAS = {"OPERATIVO", "FISCAL_BANCARIO"}
@@ -114,31 +125,37 @@ def leer_archivo_universal(path: Path | str) -> pd.DataFrame:
 
 def parsear_decimal_universal(val: Any) -> Decimal:
     """
-    Convierte cualquier representación monetaria a Decimal exacto (2 decimales).
+    Convierte cualquier representación monetaria a Decimal exacto (2 decimales,
+    redondeo ROUND_HALF_UP al centavo vía `core/decimal_utils.py`).
     Soporta:
       - Formato argentino: '1.201.164,61' o '$ -32.144.380,07'
       - Formato estándar internacional / float: '-110.47' o 1924876.9100000001
-      - Signo al final: '1.200,50-'
+      - Signo al final: '1.200,50-' o entre paréntesis '(1.200,50)'
       - Ceros o nulos: None, nan, '-', ''
     """
     if val is None or pd.isna(val):
         return Decimal("0.00")
     if isinstance(val, Decimal):
-        return val.quantize(Decimal("0.01"))
+        return redondear_moneda(val)
+    if isinstance(val, bool):
+        return Decimal("0.00")
     if isinstance(val, int):
-        return Decimal(val).quantize(Decimal("0.01"))
+        return redondear_moneda(Decimal(val))
     if isinstance(val, float):
-        return Decimal(f"{val:.2f}")
+        return redondear_moneda(Decimal(str(val)))
 
     s = str(val).strip()
-    if not s or s in ("-", "$", "$ -", "$-"):
+    if not s or s in ("-", "$", "$ -", "$-", "—"):
         return Decimal("0.00")
 
     # Limpiar símbolo pesos y espacios
     s = s.replace("$", "").strip()
 
-    # Detectar signo negativo (al inicio o al final)
+    # Detectar signo negativo (paréntesis, al inicio o al final)
     es_negativo = False
+    if s.startswith("(") and s.endswith(")"):
+        es_negativo = True
+        s = s[1:-1].strip()
     if s.startswith("-"):
         es_negativo = True
         s = s[1:].strip()
@@ -147,8 +164,12 @@ def parsear_decimal_universal(val: Any) -> Decimal:
         s = s[:-1].strip()
 
     if "," in s and "." in s:
-        # Formato argentino estándar con miles y decimales
-        s = s.replace(".", "").replace(",", ".")
+        if s.rfind(",") > s.rfind("."):
+            # Formato argentino estándar con miles y decimales: 1.234,56
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            # Formato internacional: 1,234.56
+            s = s.replace(",", "")
     elif "," in s:
         # Formato solo con coma decimal
         s = s.replace(",", ".")
@@ -159,7 +180,7 @@ def parsear_decimal_universal(val: Any) -> Decimal:
         # Si tiene un solo punto, ya es formato estándar: 1924876.91
 
     try:
-        dec = Decimal(s).quantize(Decimal("0.01"))
+        dec = redondear_moneda(Decimal(s))
         return -dec if es_negativo else dec
     except Exception:
         return Decimal("0.00")
@@ -221,6 +242,90 @@ def localizar_fila_encabezado(
     return None
 
 
+def clasificar_movimiento_estandar(
+    texto_raw: str,
+    causal: str = "",
+    reglas_extra: Optional[List[Dict[str, Any]]] = None,
+) -> Tuple[str, str, str]:
+    """
+    Clasifica un movimiento bancario en `(clase, categoria, tipo_comprobante)`
+    usando primero `reglas_extra` (si existen) y luego la taxonomía fiscal/operativa
+    estándar compartida por todos los bancos.
+    """
+    texto = (texto_raw or "").strip().upper()
+    causal_str = str(causal or "").strip().upper()
+
+    # 0. Reglas declarativas particulares (JSON o adaptador) con máxima prioridad
+    if reglas_extra:
+        for regla in reglas_extra:
+            if not isinstance(regla, dict):
+                continue
+            patrones = regla.get("contiene") or regla.get("patrones") or regla.get("patron") or []
+            if isinstance(patrones, str):
+                patrones = [patrones]
+            causales = regla.get("causales") or regla.get("causal") or []
+            if isinstance(causales, (str, int)):
+                causales = [str(causales)]
+
+            match_texto = any(str(p).strip().upper() in texto for p in patrones if str(p).strip())
+            match_causal = bool(causal_str) and any(
+                str(c).strip().upper() == causal_str for c in causales if str(c).strip()
+            )
+            if match_texto or match_causal:
+                clase_r = str(regla.get("clase") or "OPERATIVO").strip().upper()
+                if clase_r not in CLASES_VALIDAS:
+                    clase_r = "OPERATIVO"
+                cat_r = str(regla.get("categoria") or clase_r).strip().upper()
+                comp_r = str(regla.get("comprobante") or "MOV_BANC").strip().upper()
+                return clase_r, cat_r, comp_r
+
+    # 1. Impuestos y cargos fiscales/bancarios
+    if "25413" in texto or "IMPUESTO A LOS DEBITOS" in texto or "IMP. A LOS DEBITOS" in texto:
+        return "FISCAL_BANCARIO", "IMP_LEY25413", "IMPUESTO"
+
+    if any(k in texto for k in ("ING BRUTOS", "ING. BRUTOS", "ING.BRUTOS", "INGRESOS BRUTOS", "SIRCREB", "IIBB", "IB PERCEP")):
+        return "FISCAL_BANCARIO", "IMP_IIBB", "IMPUESTO"
+
+    if "SELLOS" in texto:
+        return "FISCAL_BANCARIO", "IMP_SELLOS", "IMPUESTO"
+
+    if "I.V.A." in texto or "IVA" in texto:
+        return "FISCAL_BANCARIO", "IMP_IVA", "IMPUESTO"
+
+    if any(
+        k in texto
+        for k in ("COMISION", "COMIS", "COM.", "COM ", "MANTENIMIENTO", "PAQUETE", "SERVICIO CAJA", "RESUMEN DE CUENTA")
+    ):
+        return "FISCAL_BANCARIO", "COMISION", "COMISION"
+
+    if any(k in texto for k in ("INTERES", "INTER.", "DESCUBIERTO", "ACUERDO", "ADEL.CC")):
+        return "FISCAL_BANCARIO", "INTERES", "INTERES"
+
+    # 2. Movimientos operativos estándar
+    if "TARJETA DE CREDITO" in texto or "TARJETA CREDITO" in texto or "TARJETA" in texto or "VISA" in texto:
+        return "OPERATIVO", "PAGO_VISA", "VISA"
+
+    if any(k in texto for k in ("REMUNERACIONES", "HABERES", "SUELDOS")):
+        return "OPERATIVO", "SUELDOS", "SUELDOS"
+
+    if "ECHEQ" in texto or "CHEQUE" in texto:
+        return "OPERATIVO", "ECHEQ", "ECHEQ"
+
+    if any(
+        k in texto
+        for k in ("TRANSFERENCIA", "TRANSF", "DATANET", "DEBIN", "DIS TIT", "INTERBMISMO", "TR O/BCO", "TRF", "CASH CONCENTRATING")
+    ):
+        return "OPERATIVO", "TRANSFERENCIAS", "TRF"
+
+    if any(k in texto for k in ("AFIP", "ARCA", "PAGO DE SERVICIOS", "MORATORIA")):
+        return "OPERATIVO", "SERVICIOS_Y_MORATORIAS", "PAGO_SERV"
+
+    if "PRESTAMO" in texto or "PRÉSTAMO" in texto:
+        return "OPERATIVO", "PRESTAMO_BANCARIO", "PRESTAMO"
+
+    return "OPERATIVO", "OPERATIVO", "MOV_BANC"
+
+
 # ==============================================================================
 # 3. CONSTRUCTOR Y VALIDADOR CANÓNICO UNIVERSAL
 # ==============================================================================
@@ -257,10 +362,15 @@ def ensamblar_extracto_bancario_universal(
     # Si el extracto vino en orden descendente (lo común en Comafi, Macro, Nación), lo invertimos
     movs_trabajo = list(reversed(movimientos_crudos)) if invertir_cronologia else list(movimientos_crudos)
 
+    cols_opcionales_presentes = [
+        col for col in COLUMNAS_OPCIONALES_TRAZABILIDAD
+        if any(col in m for m in movs_trabajo)
+    ]
+
     movimientos_normalizados: List[Dict[str, Any]] = []
 
     for i, m in enumerate(movs_trabajo, start=1):
-        idx_origen = f"{prefijo}_{i:04d}"
+        idx_origen = str(m.get("id_origen") or f"{prefijo}_{i:04d}").strip()
 
         fecha = m.get("fecha")
         if not isinstance(fecha, date):
@@ -271,10 +381,12 @@ def ensamblar_extracto_bancario_universal(
         importe = m.get("importe")
         if not isinstance(importe, Decimal):
             importe = parsear_decimal_universal(importe)
+        else:
+            importe = redondear_moneda(importe)
 
         saldo = m.get("saldo")
-        if saldo is not None and not isinstance(saldo, Decimal):
-            saldo = parsear_decimal_universal(saldo)
+        if saldo is not None:
+            saldo = redondear_moneda(saldo) if isinstance(saldo, Decimal) else parsear_decimal_universal(saldo)
 
         comprobante = str(m.get("comprobante") or "MOV_BANC").strip().upper()
         numero = limpiar_numero_universal(m.get("numero"))
@@ -297,7 +409,7 @@ def ensamblar_extracto_bancario_universal(
                 categoria=categoria
             )
 
-        movimientos_normalizados.append({
+        fila_norm: Dict[str, Any] = {
             "id_origen": idx_origen,
             "fecha": fecha,
             "comprobante": comprobante,
@@ -309,7 +421,10 @@ def ensamblar_extracto_bancario_universal(
             "concepto_estandar": concepto_estandar,
             "saldo": saldo,
             "origen": "BANCO",
-        })
+        }
+        for col_extra in cols_opcionales_presentes:
+            fila_norm[col_extra] = m.get(col_extra)
+        movimientos_normalizados.append(fila_norm)
 
     if not movimientos_normalizados:
         raise ValueError(f"[ERROR] Ningún movimiento de {banco} superó la validación de fecha.")
@@ -377,14 +492,20 @@ class AdaptadorBancoBase:
     """
     Clase base para construir adaptadores de bancos particulares en pocas líneas.
     Cada subclase solo necesita sobreescribir:
+      - slug (str)
       - banco_nombre (str)
       - prefijo_id (str)
       - cronologia_descendente (bool)
+      - extensiones_extracto (Tuple[str, ...])
+      - soporta_auditoria_pdf (bool)
       - extraer_movimientos_crudos(df_raw, periodo)
     """
+    slug: str = "generico"
     banco_nombre: str = "GENERICO"
     prefijo_id: str = "BAN"
     cronologia_descendente: bool = False
+    extensiones_extracto: Tuple[str, ...] = (".xlsx", ".xls", ".csv")
+    soporta_auditoria_pdf: bool = False
 
     def parsear(self, path: Path | str, periodo: Optional[str] = None) -> Dict[str, Any]:
         """Flujo estándar template method."""

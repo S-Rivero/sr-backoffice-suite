@@ -12,7 +12,7 @@ import unicodedata
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from sr_backoffice.core.config_negocio import get_erp_config
+from sr_backoffice.core.config_negocio import get_banco_entidad, get_erp_config
 from sr_backoffice.core.paths import get_path
 
 # Meses en español a formato numérico MM
@@ -73,14 +73,30 @@ def obtener_palabras_clave_erp() -> List[str]:
     return palabras
 
 
+def _obtener_extensiones_validas(nombre_banco: str) -> Tuple[str, ...]:
+    """Consulta dinámicamente las extensiones aceptadas para un banco en `registry_bancos`."""
+    from sr_backoffice.conciliacion_bancaria.registry_bancos import obtener_extensiones_banco
+
+    return obtener_extensiones_banco(nombre_banco)
+
+
+def _resolver_slug_banco(banco: str) -> str:
+    ent = get_banco_entidad(banco)
+    if ent and ent.get("slug"):
+        return str(ent["slug"]).strip().lower()
+    return _normalizar_texto(banco).replace(" ", "_")
+
+
 def _resolver_directorios_busqueda(banco: str) -> List[Path]:
     """
     Resuelve y deduplica (case-insensitive) los directorios de búsqueda del banco
     bajo el módulo `conciliacion_bancaria` configurado en `core.paths` (Propuesta 1).
     """
+    slug = _resolver_slug_banco(banco)
     dir_entrada = get_path("conciliacion_bancaria", "1_Entrada")
     candidatos = [
-        get_path("conciliacion_bancaria", f"1_Entrada/{banco.lower()}"),
+        get_path("conciliacion_bancaria", f"1_Entrada/{slug}"),
+        dir_entrada / banco.lower(),
         dir_entrada / banco,
         dir_entrada,
     ]
@@ -131,28 +147,27 @@ def es_archivo_erp(path: Path) -> bool:
     return any(re.search(rf"\b{re.escape(kw)}\b", nom_norm) for kw in palabras_erp)
 
 
-def es_archivo_banco(path: Path, nombre_banco: str = "Galicia") -> bool:
+def es_archivo_banco(path: Path, nombre_banco: str) -> bool:
     """Determina si un archivo corresponde al extracto bancario oficial."""
     if path.name.startswith("~$"):
         return False
 
-    banco_norm = _normalizar_texto(nombre_banco)
-    nom_norm = _normalizar_texto(path.name)
+    extensiones = _obtener_extensiones_validas(nombre_banco)
+    if path.suffix.lower() not in extensiones:
+        return False
 
-    # Regla estricta para Galicia: preferir .csv exclusivamente
-    if banco_norm == "galicia" and path.suffix.lower() != ".csv":
-        return False
-    elif path.suffix.lower() not in [".csv", ".xlsx", ".xls"]:
-        return False
+    banco_norm = _normalizar_texto(nombre_banco)
+    slug_norm = _normalizar_texto(_resolver_slug_banco(nombre_banco))
+    nom_norm = _normalizar_texto(path.name)
 
     # Si contiene palabras clave del ERP, no es extracto de banco
     palabras_erp = obtener_palabras_clave_erp()
     if any(re.search(rf"\b{re.escape(kw)}\b", nom_norm) for kw in palabras_erp):
         return False
 
-    # Palabras clave de banco
-    palabras = PALABRAS_CLAVE_BANCO + [banco_norm]
-    return any(re.search(rf"\b{re.escape(kw)}\b", nom_norm) for kw in palabras)
+    # Palabras clave de banco (genéricas + nombre + slug)
+    palabras = list(dict.fromkeys(PALABRAS_CLAVE_BANCO + [banco_norm, slug_norm]))
+    return any(kw and re.search(rf"\b{re.escape(kw)}\b", nom_norm) for kw in palabras)
 
 
 def buscar_archivos_conciliacion(
@@ -204,9 +219,10 @@ def buscar_archivos_conciliacion(
     archivos_banco = list(dict.fromkeys(archivos_banco))
 
     # Fallback inteligente: si hay 2 o 3 archivos y uno es del ERP, pero banco no matcheó por palabra clave
+    extensiones_banco = _obtener_extensiones_validas(banco)
     if archivos_erp and not archivos_banco:
         for f in todos_los_archivos:
-            if f not in archivos_erp and f.suffix.lower() in ([".csv"] if banco.lower() in ["galicia", "nacion"] else [".xlsx", ".xls", ".csv"]):
+            if f not in archivos_erp and f.suffix.lower() in extensiones_banco:
                 archivos_banco.append(f)
 
     # Filtrar por período si se especificó
@@ -234,8 +250,9 @@ def buscar_archivos_conciliacion(
 
     if not archivos_banco:
         archivos_disp = [f.name for f in todos_los_archivos]
+        exts_txt = ", ".join(extensiones_banco)
         raise FileNotFoundError(
-            f"[ERROR] No se encontró el archivo de BANCO oficial ({'.csv' if banco.lower() == 'galicia' else '.xlsx'}) para {banco}.\n"
+            f"[ERROR] No se encontró el archivo de BANCO oficial ({exts_txt}) para {banco}.\n"
             f"Archivos disponibles: {archivos_disp}"
         )
 

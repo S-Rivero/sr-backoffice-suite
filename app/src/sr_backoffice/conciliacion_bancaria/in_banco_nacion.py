@@ -18,6 +18,7 @@ import pandas as pd
 
 from sr_backoffice.conciliacion_bancaria.in_banco_universal import (
     AdaptadorBancoBase,
+    clasificar_movimiento_estandar,
     parsear_decimal_universal,
     parsear_fecha_universal,
     limpiar_numero_universal,
@@ -28,44 +29,19 @@ class AdaptadorBancoNacion(AdaptadorBancoBase):
     """
     Adaptador especializado para extractos de Banco Nación (.csv).
     """
+    slug: str = "nacion"
     banco_nombre: str = "Nacion"
     prefijo_id: str = "BNA"
     cronologia_descendente: bool = True
+    extensiones_extracto: Tuple[str, ...] = (".xlsx", ".xls", ".csv")
+    soporta_auditoria_pdf: bool = False
 
     def clasificar(self, concepto_raw: str) -> Tuple[str, str, str]:
         """
-        Clasifica un movimiento de Banco Nación en (clase, categoria, tipo_comprobante).
+        Clasifica un movimiento de Banco Nación en (clase, categoria, tipo_comprobante)
+        delegando la taxonomía común al núcleo estándar.
         """
-        c_upper = (concepto_raw or "").strip().upper()
-
-        if "25413" in c_upper:
-            return "FISCAL_BANCARIO", "IMP_LEY25413", "IMPUESTO"
-
-        if any(k in c_upper for k in ["SIRCREB", "IB PERCEP", "IIBB", "ING BRUTOS"]):
-            return "FISCAL_BANCARIO", "IMP_IIBB", "IMPUESTO"
-
-        if "I.V.A." in c_upper or "IVA" in c_upper:
-            return "FISCAL_BANCARIO", "IMP_IVA", "IMPUESTO"
-
-        if "SELLOS" in c_upper:
-            return "FISCAL_BANCARIO", "IMP_SELLOS", "IMPUESTO"
-
-        if any(k in c_upper for k in ["COM ", "COMISION", "COMIS", "COM TRANSFE", "COM ECH"]):
-            return "FISCAL_BANCARIO", "COMISION", "COMISION"
-
-        if "INTERES" in c_upper:
-            return "FISCAL_BANCARIO", "INTERES", "INTERES"
-
-        if "TARJETA" in c_upper or "VISA" in c_upper:
-            return "OPERATIVO", "PAGO_VISA", "VISA"
-
-        if "PRESTAMO" in c_upper:
-            return "OPERATIVO", "PRESTAMO_BANCARIO", "PRESTAMO"
-
-        if any(k in c_upper for k in ["TRANSF", "DEBIN", "DIS TIT", "INTERBMISMO", "TR O/BCO"]):
-            return "OPERATIVO", "TRANSFERENCIAS", "TRF"
-
-        return "OPERATIVO", "OPERATIVO", "MOV_BANC"
+        return clasificar_movimiento_estandar(concepto_raw)
 
     def extraer_movimientos_crudos(
         self, df_raw: pd.DataFrame, periodo: Optional[str]

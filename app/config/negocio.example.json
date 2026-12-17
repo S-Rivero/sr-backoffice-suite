@@ -136,8 +136,93 @@
     }
   ],
   "bancos": {
-    "entidades_habilitadas": ["galicia", "comafi", "macro", "nacion", "santander"],
-    "patrones_erp_extra": {}
+    "entidades": [
+      {
+        "slug": "galicia",
+        "nombre": "Galicia",
+        "habilitada": true,
+        "adaptador": "galicia",
+        "prefijo_id": "BAN",
+        "extensiones_extracto": [".csv"],
+        "auditoria_pdf": false
+      },
+      {
+        "slug": "comafi",
+        "nombre": "Comafi",
+        "habilitada": true,
+        "adaptador": "comafi",
+        "prefijo_id": "COM",
+        "extensiones_extracto": [".xlsx", ".xls", ".csv"],
+        "auditoria_pdf": true
+      },
+      {
+        "slug": "macro",
+        "nombre": "Macro",
+        "habilitada": true,
+        "adaptador": "macro",
+        "prefijo_id": "MAC",
+        "extensiones_extracto": [".xlsx", ".xls", ".csv"],
+        "auditoria_pdf": false
+      },
+      {
+        "slug": "nacion",
+        "nombre": "Nación",
+        "habilitada": true,
+        "adaptador": "nacion",
+        "prefijo_id": "NAC",
+        "extensiones_extracto": [".xlsx", ".xls", ".csv"],
+        "auditoria_pdf": false
+      }
+    ],
+    "entidades_habilitadas": ["galicia", "comafi", "macro", "nacion"],
+    "patrones_erp_extra": {},
+    "mapeos_banco_extra": {},
+    "perfiles_extracto": {
+      "banco_demo_debito_credito": {
+        "_comentario": "Ejemplo de perfil tabular declarativo con columnas separadas Debito/Credito. Para activarlo, agregar su slug en bancos.entidades[] con adaptador='perfil'.",
+        "nombre": "Banco Demo D/C",
+        "prefijo_id": "BDC",
+        "extensiones_extracto": [".xlsx", ".csv"],
+        "cronologia_descendente": true,
+        "palabras_encabezado": ["fecha", "concepto", "debito", "credito"],
+        "columnas": {
+          "fecha": ["fecha"],
+          "descripcion": ["concepto", "descripcion"],
+          "numero": ["comprobante", "referencia"],
+          "debito": ["debito", "debe"],
+          "credito": ["credito", "haber"],
+          "saldo": ["saldo"]
+        },
+        "ignorar_filas_contiene": ["saldo anterior", "totales"],
+        "saldo_es_previo": false,
+        "filtrar_por_periodo": false,
+        "reglas_clasificacion_extra": [
+          {
+            "contiene": ["PERCEPCION MUNICIPAL"],
+            "clase": "FISCAL_BANCARIO",
+            "categoria": "IMP_IIBB",
+            "comprobante": "IMPUESTO"
+          }
+        ]
+      },
+      "banco_demo_importe": {
+        "_comentario": "Ejemplo de perfil tabular declarativo con columna unica Importe (positivo credito, negativo debito).",
+        "nombre": "Banco Demo Importe",
+        "prefijo_id": "BDI",
+        "extensiones_extracto": [".csv", ".xlsx"],
+        "cronologia_descendente": false,
+        "fila_encabezado": 0,
+        "columnas": {
+          "fecha": ["fecha"],
+          "descripcion": ["detalle", "descripcion"],
+          "numero": ["nro", "numero"],
+          "importe": ["importe", "monto"],
+          "saldo": ["saldo"]
+        },
+        "ignorar_filas_contiene": [],
+        "reglas_clasificacion_extra": []
+      }
+    }
   },
   "reglas_excepcionales": {
     "reclasificaciones_comprobantes": [],

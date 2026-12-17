@@ -71,20 +71,46 @@ def _fusionar_patrones_erp(
     return combinado
 
 
+def _fusionar_mapeos_banco(
+    bancos_base: Dict[str, Any],
+    mapeos_extra: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Fusiona `cfg_mapeos.json["bancos"]` con `bancos.mapeos_banco_extra` de `negocio*.json`."""
+    combinado = copy.deepcopy(bancos_base)
+    if not isinstance(mapeos_extra, dict):
+        return combinado
+
+    for banco_slug, reglas_banco in mapeos_extra.items():
+        if not isinstance(reglas_banco, dict):
+            continue
+        key = normalizar_texto(banco_slug).lower()
+        if not key:
+            continue
+        base_banco = combinado.get(key, {})
+        combinado[key] = _fusionar_patrones_erp(base_banco, reglas_banco)
+
+    return combinado
+
+
 def cargar_config_mapeos() -> Dict[str, Any]:
     """
     Carga la configuración declarativa de mapeos y aplica dinámicamente
-    `bancos.patrones_erp_extra` desde `config_negocio.get_bancos_overrides()`.
+    `bancos.patrones_erp_extra` y `bancos.mapeos_banco_extra` desde
+    `config_negocio.get_bancos_overrides()`.
     """
     datos = _cargar_base_mapeos()
     erp_base = datos.get("erp", {})
+    bancos_base = datos.get("bancos", {})
     try:
         overrides = config_negocio.get_bancos_overrides()
         patrones_extra = overrides.get("patrones_erp_extra", {})
+        mapeos_banco_extra = overrides.get("mapeos_banco_extra", {})
     except Exception:
         patrones_extra = {}
+        mapeos_banco_extra = {}
 
     datos["erp"] = _fusionar_patrones_erp(erp_base, patrones_extra)
+    datos["bancos"] = _fusionar_mapeos_banco(bancos_base, mapeos_banco_extra)
     return datos
 
 
@@ -148,7 +174,7 @@ def resolver_concepto_estandar_banco(
     if clase == "FISCAL_BANCARIO":
         return "FISCAL_Y_COMISIONES"
 
-    banco_key = (banco or "galicia").lower().strip()
+    banco_key = normalizar_texto(banco).lower()
     cfg_bancos = cargar_config_mapeos().get("bancos", {})
     cfg = cfg_bancos.get(banco_key, {})
 

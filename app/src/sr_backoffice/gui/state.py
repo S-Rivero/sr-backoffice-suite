@@ -18,7 +18,6 @@ APP_TITLE = "SR BackOffice Suite"
 APP_SUBTITLE = "Operaciones, Finanzas & E-Commerce"
 APP_VERSION = "v0.2.5"
 
-BANCOS_BASE: List[str] = ["Galicia", "Comafi", "Macro", "Nacion"]
 OPCIONES_MES: Dict[str, str] = {str(m).zfill(2): str(m).zfill(2) for m in range(1, 13)}
 OPCIONES_ANIO: List[str] = [str(y) for y in range(2024, 2031)]
 
@@ -112,7 +111,7 @@ def crear_estado_inicial(
         "sv_ecom_anio_desde": "2025",
         "sv_ecom_mes_hasta": "08",
         "sv_ecom_anio_hasta": "2026",
-        "banco_sel": "Galicia",
+        "banco_sel": None,
         "cb_periodo_sel": "Auto (Detectar)",
         "cb_tolerancia": 10.0,
         "cb_ventana": 10,

@@ -8,14 +8,50 @@ contra los extractos tabulares de movimientos antes de la conciliación contable
 
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from decimal import Decimal
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Callable
 
 try:
     import pypdf
 except ImportError:
     pypdf = None
+
+from sr_backoffice.core import config_negocio
+
+
+def _normalizar_slug_pdf(banco: str) -> str:
+    raw = str(banco or "").strip()
+    if not raw:
+        return ""
+    ent = config_negocio.get_banco_entidad(raw)
+    if ent and ent.get("slug"):
+        return str(ent["slug"]).strip().lower()
+    nfkd = unicodedata.normalize("NFKD", raw)
+    return "".join(c for c in nfkd if not unicodedata.combining(c)).lower().strip()
+
+
+REGISTRO_AUDITORES_PDF: Dict[str, Callable[..., Dict[str, Any]]] = {}
+
+
+def registrar_auditor_pdf(slug: str, fn: Callable[..., Dict[str, Any]]) -> None:
+    """Registra una función parser de resumen PDF para la entidad `slug`."""
+    key = _normalizar_slug_pdf(slug)
+    if not key:
+        raise ValueError("El slug del auditor PDF no puede estar vacío.")
+    REGISTRO_AUDITORES_PDF[key] = fn
+
+
+def soporta_auditoria_pdf(banco: str) -> bool:
+    """Retorna True si la entidad cuenta con un auditor PDF registrado o habilitado."""
+    key = _normalizar_slug_pdf(banco)
+    if not key:
+        return False
+    if key in REGISTRO_AUDITORES_PDF:
+        return True
+    ent = config_negocio.get_banco_entidad(banco)
+    return bool(ent and ent.get("auditoria_pdf", False))
 
 
 def parsear_decimal_moneda(valor_str: str, es_negativo: bool = False) -> Decimal:
@@ -213,16 +249,21 @@ def extraer_datos_resumen_pdf(path_pdf: Path | str, banco: str = "Comafi") -> Di
         raise ValueError(f"[ERROR] El archivo '{path_obj.name}' no es un archivo PDF.")
 
     reader = pypdf.PdfReader(str(path_obj))
-    banco_norm = banco.strip().lower()
+    banco_norm = _normalizar_slug_pdf(banco)
 
-    if banco_norm == "comafi":
-        datos = _parsear_resumen_pdf_comafi(reader)
+    parser_pdf = REGISTRO_AUDITORES_PDF.get(banco_norm)
+    if parser_pdf is not None:
+        datos = parser_pdf(reader)
     else:
         datos = _parsear_resumen_pdf_generico(reader, banco)
 
     datos["archivo_pdf"] = path_obj.name
     datos["ruta_pdf"] = str(path_obj)
     return datos
+
+
+# Registro built-in del auditor PDF especializado de Comafi
+registrar_auditor_pdf("comafi", _parsear_resumen_pdf_comafi)
 
 
 # -------------------------------------------------------------------------
@@ -249,15 +290,10 @@ def auditar_extracto_contra_pdf(
     """
     # 1. Obtener datos del extracto tabular
     if isinstance(extracto_parseado_o_path, (str, Path)):
-        from sr_backoffice.conciliacion_bancaria.run_conciliador import REGISTRO_PARSERS_BANCO
-        banco_key = banco.strip().lower()
-        if banco_key not in REGISTRO_PARSERS_BANCO:
-            raise NotImplementedError(f"No hay parser registrado para '{banco}'.")
-        parser_fn = REGISTRO_PARSERS_BANCO[banco_key]
-        try:
-            res_ext = parser_fn(extracto_parseado_o_path, periodo=periodo)
-        except TypeError:
-            res_ext = parser_fn(extracto_parseado_o_path)
+        from sr_backoffice.conciliacion_bancaria.registry_bancos import obtener_adaptador
+
+        adaptador = obtener_adaptador(banco)
+        res_ext = adaptador.parsear(extracto_parseado_o_path, periodo=periodo)
     elif isinstance(extracto_parseado_o_path, dict):
         res_ext = extracto_parseado_o_path
     else:

@@ -20,6 +20,7 @@ Este directorio centraliza las decisiones técnicas y arquitectónicas relevante
 | **DEC-010** | Separación de configuración de usuario (`%LOCALAPPDATA%`) vs sistema (`app/config/`) y fix `gui --check` (`v0.2.3`) | Aceptada | 2026-12-16 | [DEC-010-separacion-config-usuario-y-sistema.md](DEC-010-separacion-config-usuario-y-sistema.md) |
 | **DEC-011** | Ventana responsiva `1366×768`, densidad UI (`GUI_DENSITY`) y estilo nativo Win32 + ícono `SR` (`v0.2.4`) | Aceptada | 2026-12-16 | [DEC-011-ventana-responsiva-y-estilo-nativo-win32.md](DEC-011-ventana-responsiva-y-estilo-nativo-win32.md) |
 | **DEC-012** | Lock distribuido Multi-PC por módulo (`O_CREAT | O_EXCL`) y sincronización viva en cabecera (`v0.2.5`) | Aceptada | 2026-12-16 | [DEC-012-lock-distribuido-multipc-por-modulo.md](DEC-012-lock-distribuido-multipc-por-modulo.md) |
+| **DEC-013** | Conciliación bancaria modular, registro enchufable (`AdaptadorBancoPerfil`) y GUI 100% dinámica (`F1`) | Aceptada | 2026-12-17 | [DEC-013-conciliacion-bancaria-modular-y-dinamica.md](DEC-013-conciliacion-bancaria-modular-y-dinamica.md) |
 
 ---
 

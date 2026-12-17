@@ -15,15 +15,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import List
 
-from sr_backoffice.conciliacion_bancaria.in_banco_comafi import parsear_banco_comafi
-from sr_backoffice.conciliacion_bancaria.in_banco_galicia import parsear_banco_galicia
-from sr_backoffice.conciliacion_bancaria.in_banco_macro import parsear_banco_macro
-from sr_backoffice.conciliacion_bancaria.in_banco_nacion import parsear_banco_nacion
 from sr_backoffice.conciliacion_bancaria.in_erp import parsear_erp
 from sr_backoffice.conciliacion_bancaria.out_reporte import generar_reporte_conciliacion
 from sr_backoffice.conciliacion_bancaria.proc_conciliador import (
     TOLERANCIA_PREDETERMINADA,
     conciliar_movimientos,
+)
+from sr_backoffice.conciliacion_bancaria.registry_bancos import (
+    obtener_adaptador,
+    obtener_extensiones_banco,
 )
 from sr_backoffice.conciliacion_bancaria.tool_auditor_pdf import (
     auditar_extracto_contra_pdf,
@@ -35,15 +35,8 @@ from sr_backoffice.conciliacion_bancaria.tool_buscador import (
     es_archivo_erp,
     extraer_periodo_de_nombre,
 )
-from sr_backoffice.core.config_negocio import get_bancos_config, get_erp_config
+from sr_backoffice.core.config_negocio import get_bancos_entidades, get_erp_config
 from sr_backoffice.core.paths import get_path
-
-REGISTRO_PARSERS_BANCO = {
-    "galicia": parsear_banco_galicia,
-    "comafi": parsear_banco_comafi,
-    "macro": parsear_banco_macro,
-    "nacion": parsear_banco_nacion,
-}
 
 
 def _nombre_erp() -> str:
@@ -55,22 +48,12 @@ def _nombre_erp() -> str:
 
 
 def _entidades_habilitadas_default() -> List[str]:
-    try:
-        cfg_bancos = get_bancos_config()
-        habilitadas = [
-            str(e).strip().capitalize()
-            for e in cfg_bancos.get("entidades_habilitadas", [])
-            if str(e).strip()
-        ]
-        if habilitadas:
-            return habilitadas
-    except Exception:
-        pass
-    return ["Galicia", "Comafi", "Macro", "Nacion"]
+    entidades = get_bancos_entidades(solo_habilitadas=True)
+    return [str(e["slug"]).strip() for e in entidades if str(e.get("slug", "")).strip()]
 
 
 def ejecutar_conciliacion(
-    banco: str = "Galicia",
+    banco: str | None = None,
     periodo: str | None = None,
     tolerancia_pesos: Decimal = TOLERANCIA_PREDETERMINADA,
     ventana_dias: int = 10,
@@ -83,17 +66,17 @@ def ejecutar_conciliacion(
         Path al libro Excel corporativo generado.
     """
     erp_nom = _nombre_erp()
-    banco_key = banco.strip().lower()
-    if banco_key not in REGISTRO_PARSERS_BANCO:
-        raise NotImplementedError(
-            f"[ERROR] El banco '{banco}' aún no tiene un parser registrado.\n"
-            f"Bancos disponibles: {list(REGISTRO_PARSERS_BANCO.keys())}."
-        )
+    if not banco:
+        entidades = _entidades_habilitadas_default()
+        if not entidades:
+            raise ValueError("[ERROR] No hay entidades bancarias habilitadas en config_negocio.")
+        banco = entidades[0]
 
-    parser_banco_func = REGISTRO_PARSERS_BANCO[banco_key]
+    adaptador_banco = obtener_adaptador(banco)
+    banco_display = adaptador_banco.banco_nombre
 
     if verbose:
-        print(f"\n[1/4] Buscando insumos para '{banco}' (Período: {periodo or 'automático'})...")
+        print(f"\n[1/4] Buscando insumos para '{banco_display}' (Período: {periodo or 'automático'})...")
     path_erp, path_banco, periodo_det = buscar_archivos_conciliacion(banco, periodo)
 
     if verbose:
@@ -103,11 +86,8 @@ def ejecutar_conciliacion(
 
     if verbose:
         print("\n[2/4] Parseando y segregando Operativos vs Fiscal/Bancario (Decimal)...")
-    res_erp = parsear_erp(path_erp, banco=banco)
-    try:
-        res_banco = parser_banco_func(path_banco, periodo=periodo_det)
-    except TypeError:
-        res_banco = parser_banco_func(path_banco)
+    res_erp = parsear_erp(path_erp, banco=adaptador_banco.slug)
+    res_banco = adaptador_banco.parsear(path_banco, periodo=periodo_det)
 
     if verbose:
         print(
@@ -224,6 +204,7 @@ def ejecutar_todos_los_listos(
                     periodos.add(f"{m.group(1)}-{m.group(2)}")
 
         for per in sorted(periodos):
+            exts_b = obtener_extensiones_banco(b)
             f_erp = [
                 f for f in archivos
                 if extraer_periodo_de_nombre(f.name) == per and es_archivo_erp(f)
@@ -232,7 +213,7 @@ def ejecutar_todos_los_listos(
                 f for f in archivos
                 if extraer_periodo_de_nombre(f.name) == per
                 and not es_archivo_erp(f)
-                and f.suffix.lower() in [".csv", ".xlsx", ".xls"]
+                and f.suffix.lower() in exts_b
             ]
             if f_erp and f_ban:
                 listos.append((b, per))
@@ -273,7 +254,7 @@ def ejecutar_todos_los_listos(
 
 def main():
     parser = argparse.ArgumentParser(description="Orquestador de Conciliación Bancaria (SR BackOffice Suite v2)")
-    parser.add_argument("--banco", type=str, default="Galicia", help="Banco a procesar (default: Galicia)")
+    parser.add_argument("--banco", type=str, default=None, help="Slug o nombre del banco a procesar")
     parser.add_argument("--periodo", type=str, default=None, help="Período a conciliar (ej: 2026-08 o agosto)")
     parser.add_argument("--tolerancia", type=float, default=10.0, help="Margen de tolerancia en pesos (default: 10.0)")
     parser.add_argument("--ventana", type=int, default=10, help="Ventana máxima de días para match operativo (default: 10)")

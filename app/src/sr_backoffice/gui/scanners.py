@@ -9,14 +9,18 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from sr_backoffice.core.config_negocio import get_bancos_config, get_erp_config
+from sr_backoffice.core.config_negocio import (
+    get_banco_entidad,
+    get_bancos_entidades,
+    get_erp_config,
+)
 from sr_backoffice.core.paths import (
     get_datos_root,
     get_external_path,
     get_module_dir,
     get_path,
 )
-from sr_backoffice.gui.state import APP_TITLE, BANCOS_BASE
+from sr_backoffice.gui.state import APP_TITLE
 from sr_backoffice.services.registry import modulo_disponible
 
 # Catálogo canónico de módulos destino invocados por la GUI (usado por handlers y --check)
@@ -172,15 +176,14 @@ def resolver_rutas_internas_gui() -> Dict[str, Path]:
     }
 
     if "conciliacion_bancaria" in disponibles:
-        rutas.update({
-            "cb_entrada": get_path("conciliacion_bancaria", "1_Entrada"),
-            "cb_entrada_galicia": get_path("conciliacion_bancaria", "1_Entrada/galicia"),
-            "cb_entrada_comafi": get_path("conciliacion_bancaria", "1_Entrada/comafi"),
-            "cb_entrada_macro": get_path("conciliacion_bancaria", "1_Entrada/macro"),
-            "cb_entrada_nacion": get_path("conciliacion_bancaria", "1_Entrada/nacion"),
-            "cb_entrada_santander": get_path("conciliacion_bancaria", "1_Entrada/santander"),
-            "cb_resultados": get_path("conciliacion_bancaria", "2_Resultados"),
-        })
+        rutas["cb_entrada"] = get_path("conciliacion_bancaria", "1_Entrada")
+        for ent in get_bancos_entidades(solo_habilitadas=True):
+            slug_b = str(ent.get("slug", "")).strip().lower()
+            if slug_b:
+                rutas[f"cb_entrada_{slug_b}"] = get_path(
+                    "conciliacion_bancaria", f"1_Entrada/{slug_b}"
+                )
+        rutas["cb_resultados"] = get_path("conciliacion_bancaria", "2_Resultados")
 
     if "conciliaciones_mp" in disponibles:
         rutas.update({
@@ -249,29 +252,29 @@ def resolver_todas_las_rutas_gui() -> Dict[str, Path]:
     return rutas
 
 
-def _nombre_banco_display(slug_dir: str) -> str:
-    mapeo = {
-        "galicia": "Galicia",
-        "comafi": "Comafi",
-        "macro": "Macro",
-        "nacion": "Nacion",
-        "santander": "Santander",
-    }
-    return mapeo.get(slug_dir.lower(), slug_dir.capitalize())
+def _resolver_nombre_entidad_banco(slug_dir: str) -> str:
+    ent = get_banco_entidad(slug_dir)
+    if ent and ent.get("nombre"):
+        return str(ent["nombre"]).strip()
+    return slug_dir.replace("_", " ").replace("-", " ").title()
 
 
 def escanear_disponibilidad_bancos() -> List[Dict[str, Any]]:
     """Escanea en caliente la disponibilidad de insumos de Conciliaciones Bancarias."""
+    from sr_backoffice.conciliacion_bancaria.registry_bancos import obtener_extensiones_banco
+    from sr_backoffice.conciliacion_bancaria.tool_buscador import extraer_periodo_de_nombre
+
     dir_entrada_cb = get_path("conciliacion_bancaria", "1_Entrada")
     dir_resultados_cb = get_path("conciliacion_bancaria", "2_Resultados")
 
     try:
-        ent_cfg = get_bancos_config().get("entidades_habilitadas", [])
-        bancos_orden: List[str] = [str(b).strip().lower() for b in ent_cfg if str(b).strip()]
+        entidades = get_bancos_entidades(solo_habilitadas=True)
+        bancos_orden: List[str] = [
+            str(e["slug"]).strip().lower() for e in entidades if str(e.get("slug", "")).strip()
+        ]
     except Exception:
         bancos_orden = []
-    if not bancos_orden:
-        bancos_orden = [b.lower() for b in BANCOS_BASE]
+
     if dir_entrada_cb.exists():
         for d in sorted(dir_entrada_cb.iterdir(), key=lambda x: x.name.lower()):
             if d.is_dir() and not d.name.startswith((".", "_")):
@@ -279,9 +282,11 @@ def escanear_disponibilidad_bancos() -> List[Dict[str, Any]]:
                 if slug_b not in bancos_orden:
                     bancos_orden.append(slug_b)
 
+    prefijos_erp = _prefijos_erp_archivo()
     filas: List[Dict[str, Any]] = []
+
     for slug_b in bancos_orden:
-        nombre_disp = _nombre_banco_display(slug_b)
+        nombre_disp = _resolver_nombre_entidad_banco(slug_b)
         p_b = get_path("conciliacion_bancaria", f"1_Entrada/{slug_b}")
         if not p_b.exists():
             alt = dir_entrada_cb / nombre_disp
@@ -295,38 +300,40 @@ def escanear_disponibilidad_bancos() -> List[Dict[str, Any]]:
             for f in p_b.iterdir()
             if f.is_file() and not f.name.startswith(("~$", "."))
         ]
+        exts_banco = obtener_extensiones_banco(slug_b)
+
         periodos = set()
         for f in archivos:
-            m = re.search(r"(20\d\d)[-_\.]?(0[1-9]|1[0-2])", f.name)
-            if m:
-                periodos.add(f"{m.group(1)}-{m.group(2)}")
-            elif "agosto" in f.name.lower():
-                periodos.add("2026-08")
+            per_det = extraer_periodo_de_nombre(f.name)
+            if per_det:
+                periodos.add(per_det)
 
-        prefijos_erp = _prefijos_erp_archivo()
         for per in sorted(periodos):
-            per_slug = per.replace("-", "_")
             f_erp = [
                 f
                 for f in archivos
-                if per_slug in f.name
+                if extraer_periodo_de_nombre(f.name) == per
                 and any(k in f.name.lower() for k in prefijos_erp)
             ]
-
             f_ban = [
                 f
                 for f in archivos
-                if per_slug in f.name
+                if extraer_periodo_de_nombre(f.name) == per
                 and not any(k in f.name.lower() for k in prefijos_erp)
-                and f.suffix.lower() in [".csv", ".xlsx", ".xls"]
+                and f.suffix.lower() in exts_banco
             ]
             f_pdf = [
                 f
                 for f in archivos
-                if per_slug in f.name and f.suffix.lower() == ".pdf"
+                if extraer_periodo_de_nombre(f.name) == per and f.suffix.lower() == ".pdf"
             ]
 
-            res_file = dir_resultados_cb / f"{per} - Conciliacion_{nombre_disp}.xlsx"
+            candidatos_res = [
+                dir_resultados_cb / f"{per} - Conciliacion_{nombre_disp}.xlsx",
+                dir_resultados_cb / f"{per} - Conciliacion_{slug_b.capitalize()}.xlsx",
+                dir_resultados_cb / f"{per} - Conciliacion_{slug_b}.xlsx",
+            ]
+            res_file = next((c for c in candidatos_res if c.exists()), candidatos_res[0])
             ya_conciliado = res_file.exists()
 
             tiene_erp = len(f_erp) > 0

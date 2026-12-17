@@ -15,11 +15,7 @@
       "icono_gui": "account_balance",
       "habilitado": true,
       "subcarpetas": [
-        "1_Entrada/galicia",
-        "1_Entrada/comafi",
-        "1_Entrada/macro",
-        "1_Entrada/nacion",
-        "1_Entrada/santander",
+        "1_Entrada",
         "2_Resultados"
       ],
       "dependencias_lectura": []

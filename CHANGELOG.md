@@ -8,6 +8,17 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ## [Unreleased]
 
+### Added
+- **Conciliación bancaria modular y registro enchufable (`conciliacion_bancaria/registry_bancos.py`):** nuevo `AdaptadorBancoPerfil(AdaptadorBancoBase)` declarativo JSON (columna única `importe` o par `debito`/`credito`, cronología ascendente/descendente, encabezados dinámicos, exclusiones y `reglas_clasificacion_extra`) + registro enchufable `registrar_adaptador`, `obtener_adaptador`, `listar_adaptadores` y `obtener_extensiones_banco` (ver [DEC-013](docs/decisions/DEC-013-conciliacion-bancaria-modular-y-dinamica.md)).
+- **Contrato dinámico de entidades bancarias (`core/config_negocio.py`):** helpers `get_bancos_entidades()`, `get_banco_entidad()` y `get_bancos_perfiles_extracto()` con 100% retrocompatibilidad para `negocio.local.json` que solo definan `entidades_habilitadas`; creación dinámica de `1_Entrada/<slug>` en `core/sync_carpetas.py`.
+- **Registro enchufable de Auditores PDF (`conciliacion_bancaria/tool_auditor_pdf.py`):** `REGISTRO_AUDITORES_PDF`, `registrar_auditor_pdf()` y `soporta_auditoria_pdf()`.
+- **Suite aislada `app/tests/test_bancos_modular.py`:** 6 pruebas en `tmp_path` cubriendo perfiles JSON (`importe` único y `debito`/`credito`), carpetas/GUI dinámicas vía `SR_NEGOCIO_FILE`, retrocompatibilidad `entidades_habilitadas`, determinismo `Leave-k-Out` y registro enchufable de Auditor PDF.
+
+### Changed
+- **Núcleo universal y migración de adaptadores (`in_banco_universal.py`, `in_banco_{galicia,comafi,macro,nacion}.py`, `cfg_mapeador.py`, `tool_buscador.py`, `run_conciliador.py`, `out_reporte.py`):** redondeo `ROUND_HALF_UP` al centavo vía `core/decimal_utils.py`, `clasificar_movimiento_estandar()`, preservación de `COLUMNAS_OPCIONALES_TRAZABILIDAD`, migración de Galicia a `AdaptadorBancoGalicia`, soporte de `bancos.mapeos_banco_extra` y eliminación de condicionales/registros fijos por entidad bancaria y de `santander` en configuraciones base.
+- **Determinismo estricto en conciliación (`conciliacion_bancaria/proc_conciliador.py`):** `buscar_subset_leave_k_out()` minimiza lexicográficamente `(k, |error|, ids_ordenados)` con orden estable `(importe, str(ident))`; cruces `1A`/`1B`/`1C`/`2A`/`2B` iteran sobre `sorted(...)` con desempate determinista `(diff_dias, abs_diff_importe, id_origen)`.
+- **GUI 100% dinámica (`gui/state.py`, `gui/scanners.py`, `gui/tabs/tab_bancos.py`):** eliminación de `BANCOS_BASE`, `_nombre_banco_display()`, `_PERIODOS_CB` y botón hardcodeado de Comafi; generación dinámica de `cb_entrada_<slug>` en `resolver_rutas_internas_gui()`, botón genérico `"Auditar Resumen PDF"` reactivo a `soporta_auditoria_pdf()` pasando por `ejecutar_tarea()` (heredando `DEC-012`) y modal/guía dinámicos.
+
 ---
 
 ## [0.2.5] - 2026-12-16

@@ -17,6 +17,7 @@ import pandas as pd
 
 from sr_backoffice.conciliacion_bancaria.in_banco_universal import (
     AdaptadorBancoBase,
+    clasificar_movimiento_estandar,
     parsear_decimal_universal,
     parsear_fecha_universal,
     limpiar_numero_universal,
@@ -27,38 +28,19 @@ class AdaptadorBancoComafi(AdaptadorBancoBase):
     """
     Adaptador especializado para extractos de Banco Comafi (.xlsx).
     """
+    slug: str = "comafi"
     banco_nombre: str = "Comafi"
     prefijo_id: str = "COM"
     cronologia_descendente: bool = True
+    extensiones_extracto: Tuple[str, ...] = (".xlsx", ".xls", ".csv")
+    soporta_auditoria_pdf: bool = True
 
     def clasificar(self, desc_raw: str) -> Tuple[str, str, str]:
         """
-        Clasifica un movimiento de Comafi en (clase, categoria, tipo_comprobante).
+        Clasifica un movimiento de Comafi en (clase, categoria, tipo_comprobante)
+        delegando la taxonomía común al núcleo estándar.
         """
-        desc = (desc_raw or "").strip().upper()
-
-        if "TARJETA DE CREDITO" in desc or "VISA" in desc:
-            return "OPERATIVO", "PAGO_VISA", "VISA"
-
-        if "IMPUESTO A LOS DEBITOS" in desc or "LEY 25413" in desc:
-            return "FISCAL_BANCARIO", "IMP_LEY25413", "IMPUESTO"
-
-        if "IIBB" in desc or "INGRESOS BRUTOS" in desc:
-            return "FISCAL_BANCARIO", "IMP_IIBB", "IMPUESTO"
-
-        if "IVA" in desc:
-            return "FISCAL_BANCARIO", "IMP_IVA", "IMPUESTO"
-
-        if "SELLOS" in desc:
-            return "FISCAL_BANCARIO", "IMP_SELLOS", "IMPUESTO"
-
-        if "COMISI" in desc or "SERVICIO CAJA" in desc or "RESUMEN DE CUENTA" in desc:
-            return "FISCAL_BANCARIO", "COMISION", "COMISION"
-
-        if "INTERES" in desc or "DESCUBIERTO" in desc or "ACUERDO" in desc:
-            return "FISCAL_BANCARIO", "INTERES", "INTERES"
-
-        return "OPERATIVO", "OPERATIVO", "MOV_BANC"
+        return clasificar_movimiento_estandar(desc_raw)
 
     def extraer_movimientos_crudos(
         self, df_raw: pd.DataFrame, periodo: Optional[str]
