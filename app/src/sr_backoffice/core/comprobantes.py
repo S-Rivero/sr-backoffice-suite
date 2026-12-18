@@ -27,11 +27,14 @@ _DEFAULT_CODIGOS_AFIP_A_CANONICO: Dict[str, str] = {
     "012": "NOTA_DEBITO_C",
     "013": "NOTA_CREDITO_C",
     "015": "RECIBO_C",
+    "017": "FACTURA_A",
     "051": "FACTURA_M",
     "052": "NOTA_DEBITO_M",
     "053": "NOTA_CREDITO_M",
+    "063": "LIQUIDACION_A",
     "081": "TIQUE_FACTURA_A",
     "082": "TIQUE_FACTURA_B",
+    "099": "RESUMEN_BANCARIO",
     "201": "FACTURA_A",
     "202": "NOTA_DEBITO_A",
     "203": "NOTA_CREDITO_A",
@@ -154,6 +157,11 @@ _DEFAULT_ARCA_A_CANONICO: Dict[str, str] = {
     "12 - NOTA DE DEBITO C": "NOTA_DEBITO_C",
     "13 - NOTA DE CRÉDITO C": "NOTA_CREDITO_C",
     "13 - NOTA DE CREDITO C": "NOTA_CREDITO_C",
+    "17 - LIQUIDACIÓN DE SERVICIOS PÚBLICOS CLASE A": "FACTURA_A",
+    "17 - LIQUIDACION DE SERVICIOS PUBLICOS CLASE A": "FACTURA_A",
+    "63 - LIQUIDACIÓN A": "LIQUIDACION_A",
+    "63 - LIQUIDACION A": "LIQUIDACION_A",
+    "99 - OTRO COMPROBANTE QUE NO CUMPLE CON LA RG 1415 Y SUS MODIF.": "RESUMEN_BANCARIO",
     "5 - NOTA DE VENTA AL CONTADO A": "VENTA_CONTADO_A",
     "81 - TIQUE FACTURA A CONTROLADORES FISCALES": "TIQUE_FACTURA_A",
     # MiPyMEs ARCA
@@ -198,12 +206,45 @@ def cargar_mapeos() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str], Dic
 CODIGOS_AFIP_A_CANONICO, CANONICO_A_ERP_PROV, CANONICO_A_NOMBRE_ARCHIVO, MAPEO_TIPO_ERP_A_FISCAL, MAPEO_TIPO_ARCA_A_CANONICO = cargar_mapeos()
 
 
+def _quitar_tildes(texto: str) -> str:
+    return (
+        texto.replace("Á", "A")
+        .replace("É", "E")
+        .replace("Í", "I")
+        .replace("Ó", "O")
+        .replace("Ú", "U")
+    )
+
+
+def _overrides_negocio_tipos(clave_seccion: str) -> Dict[str, str]:
+    """Lee overrides declarativos opcionales desde `erp.<clave_seccion>` en `negocio*.json`."""
+    try:
+        from sr_backoffice.core.config_negocio import get_erp_config
+
+        raw = get_erp_config().get(clave_seccion)
+        if isinstance(raw, dict):
+            return {
+                _quitar_tildes(str(k).strip().upper()): str(v).strip().upper()
+                for k, v in raw.items()
+                if str(k).strip() and str(v).strip()
+            }
+    except Exception:
+        pass
+    return {}
+
+
 def normalizar_tipo_erp(tipo_o_prefijo: Any) -> str:
     """Normaliza cualquier sigla, prefijo o descripción del ERP a su tipo canónico."""
     if not tipo_o_prefijo:
         return "DESCONOCIDO"
     limpio = str(tipo_o_prefijo).strip().upper()
-    return MAPEO_TIPO_ERP_A_FISCAL.get(limpio, limpio)
+    sin_tilde = _quitar_tildes(limpio)
+    overrides = _overrides_negocio_tipos("mapeo_tipos_erp")
+    if sin_tilde in overrides:
+        return overrides[sin_tilde]
+    if limpio in MAPEO_TIPO_ERP_A_FISCAL:
+        return MAPEO_TIPO_ERP_A_FISCAL[limpio]
+    return MAPEO_TIPO_ERP_A_FISCAL.get(sin_tilde, limpio)
 
 
 def normalizar_tipo_arca(tipo_str: Any) -> str:
@@ -211,15 +252,12 @@ def normalizar_tipo_arca(tipo_str: Any) -> str:
     if not tipo_str:
         return "DESCONOCIDO"
     t_clean = str(tipo_str).strip().upper()
+    t_sin_tilde = _quitar_tildes(t_clean)
+    overrides = _overrides_negocio_tipos("mapeo_tipos_arca")
+    if t_sin_tilde in overrides:
+        return overrides[t_sin_tilde]
     if t_clean in MAPEO_TIPO_ARCA_A_CANONICO:
         return MAPEO_TIPO_ARCA_A_CANONICO[t_clean]
-    t_sin_tilde = (
-        t_clean.replace("Á", "A")
-        .replace("É", "E")
-        .replace("Í", "I")
-        .replace("Ó", "O")
-        .replace("Ú", "U")
-    )
     return MAPEO_TIPO_ARCA_A_CANONICO.get(t_sin_tilde, t_clean)
 
 

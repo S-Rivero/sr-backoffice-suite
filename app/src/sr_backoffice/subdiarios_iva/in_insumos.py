@@ -548,7 +548,8 @@ def leer_arca_unificado(
             iva = iva_orig
             total = total_orig
 
-        otros_tributos = redondear_moneda(total - (neto + no_grav + exento + iva))
+        # Bloque único Otros (Percepciones + Retenciones + No Gravado + Exento + Sellos) = Total - Neto - IVA
+        otros_tributos = redondear_moneda(total - neto - iva)
 
         arca_list.append({
             "row_excel": row_idx,
@@ -666,7 +667,9 @@ def leer_erp_unificado(
             ret_gcias = _dec(item.get("ret_gcias"))
             no_grav = _dec(item.get("no_grav"))
             total = _dec(item.get("total"))
-            percepciones_total = redondear_moneda(perc_iva + perc_iibb + ret_gcias)
+            # Bloque único simétrico Otros/Percepciones = Total - Neto - IVA
+            # (agrupa Percepciones IVA/IIBB, Retenciones, No Gravado, Exento y Sellos)
+            percepciones_total = redondear_moneda(total - neto - iva)
             tipo_canonico = str(item.get("tipo_canonico") or "DESCONOCIDO")
             prov = str(item.get("prov") or "").strip()
             erp_list.append({
@@ -777,8 +780,8 @@ def leer_erp_unificado(
             iva = _dec(_getv("iva", 0))
             no_grav = _dec(_getv("no_grav", 0))
             exento = _dec(_getv("exento", 0))
-            percepciones = sum((_dec(r[ic]) for ic in percep_cols if ic < len(r)), CERO)
             total = _dec(_getv("total", 0))
+            percepciones = redondear_moneda(total - neto - iva)
         else:
             comp_col = None
             for i in range(min(5, len(r))):

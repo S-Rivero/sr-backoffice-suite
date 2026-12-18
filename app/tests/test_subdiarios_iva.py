@@ -456,6 +456,71 @@ def test_erp_ventas_headers_abreviados_iva_con_puntos(tmp_path: Path) -> None:
     f = filas[0]
     assert f["neto"] == Decimal("1000.00")
     assert f["iva"] == Decimal("210.00")
-    assert f["percepciones"] == Decimal("40.00")
+    assert f["percepciones"] == Decimal("90.00")  # Total - Neto - IVA (Perc.IVA 15 + Per.IIBB 25 + Exen/NoGr 50)
     assert f["no_grav"] == Decimal("50.00")
     assert f["total"] == Decimal("1300.00")
+
+
+# ==============================================================================
+# 8. BLOQUE SIMÉTRICO `Otros = Total - Neto - IVA` Y TABLA DE MAPEO ARCA <-> ERP
+# ==============================================================================
+
+
+def test_otros_simetrico_y_mapeo_tipos_declarativo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from sr_backoffice.core.comprobantes import normalizar_tipo_arca, normalizar_tipo_erp
+
+    # 1. Mapeos nativos en core/comprobantes.json
+    assert normalizar_tipo_arca("17 - Liquidación de Servicios Públicos Clase A") == "FACTURA_A"
+    assert normalizar_tipo_erp("FACPA") == "FACTURA_A"
+    assert normalizar_tipo_arca("99 - Otro Comprobante que No Cumple con la RG 1415 y sus Modif.") == "RESUMEN_BANCARIO"
+    assert normalizar_tipo_erp("RCTAB") == "RESUMEN_BANCARIO"
+
+    # 2. Override declarativo en negocio*.json sin tocar Python
+    negocio_custom = tmp_path / "negocio_tipos.json"
+    negocio_custom.write_text(
+        json.dumps(
+            {
+                "erp": {
+                    "mapeo_tipos_erp": {"MI_PREF_CUSTOM": "FACTURA_A"},
+                    "mapeo_tipos_arca": {"63 - LIQUIDACION A": "RESUMEN_BANCARIO"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(config_negocio.ENV_NEGOCIO_FILE, str(negocio_custom))
+    config_negocio.recargar_negocio()
+    try:
+        assert normalizar_tipo_erp("MI_PREF_CUSTOM") == "FACTURA_A"
+        assert normalizar_tipo_arca("63 - Liquidación A") == "RESUMEN_BANCARIO"
+    finally:
+        monkeypatch.delenv(config_negocio.ENV_NEGOCIO_FILE, raising=False)
+        config_negocio.recargar_negocio()
+
+    # 3. Bloque simétrico Otros = Total - Neto - IVA (agrupa No Gravado + Percepciones + Retenciones + Sellos)
+    arca_path = tmp_path / "ARCA_Compras_2026_07.xlsx"
+    erp_path = tmp_path / "ERP_Compras_2026_07.xlsx"
+    _crear_arca_xlsx(
+        arca_path,
+        [
+            # Neto=75, NoGrav=5, Exento=0, IVA=10, Total=100 -> Otros ARCA = 100 - 75 - 10 = 15 (incluye NoGrav + Percep/Sellos)
+            ("10/07/2026", "17 - Liquidación de Servicios Públicos Clase A", 1, 500, 500, "76000000000500", 80, "30111111111", "SERVICIO SA", 1, "$", 75, 5, 0, 10, 100),
+        ],
+        tipo="compras",
+    )
+    _crear_erp_compras_xlsx(
+        erp_path,
+        [
+            # Neto=75, IVA=10, PercIVA=4, PercIIBB=6, RetGcias=0, NoGrav=5, Total=100 -> Otros ERP = 100 - 75 - 10 = 15
+            ("10/07/2026", "FACPA 00001-00000500", "SERVICIO SA", "30-11111111-1", 75, 10, 4, 6, 0, 5, 100, "CC"),
+        ],
+    )
+    res = conciliar_periodo(leer_arca_unificado(arca_path, "compras"), leer_erp_unificado(erp_path, "compras"), "compras")
+    assert res["resumen"]["cant_exactos"] == 1
+    assert res["resumen"]["cant_alertas"] == 0
+    assert res["resumen"]["cant_dif_montos"] == 0
