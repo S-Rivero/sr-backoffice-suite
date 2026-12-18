@@ -8,6 +8,9 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ## [Unreleased]
 
+### Fixed
+- **Arranque nativo `pywebview` desde rutas de red UNC (`Iniciar_App.bat`, `gui/app.py`):** al abrir `Iniciar_App.bat` desde una ruta UNC (`\\servidor\...`), `cmd.exe` caía en `C:\Windows`, cuya carpeta `C:\Windows\System` sombreaba el namespace `.NET` `System` de `pythonnet` (`ImportError: cannot import name 'Array' from 'System'`). Se resuelve con defensa en 2 capas sin hardcodear ninguna IP: `pushd "%DIR_SUITE%"` (fallback `%TEMP%` + `popd`) en `Iniciar_App.bat` y `asegurar_cwd_seguro_para_pywebview()` antes de `ui.run(native=True, ...)` en `gui/app.py`.
+
 ---
 
 ## [0.2.5] - 2026-12-16

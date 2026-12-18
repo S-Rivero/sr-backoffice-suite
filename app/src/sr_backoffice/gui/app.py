@@ -13,7 +13,9 @@ Uso CLI:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -319,6 +321,41 @@ def _parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def asegurar_cwd_seguro_para_pywebview(
+    fallback_dir: Optional[Path] = None,
+) -> bool:
+    """
+    Evita la colisión de `pythonnet` (`from System import Array`) cuando Windows
+    abre un `.bat` desde una ruta UNC y CMD cambia el CWD a `C:\\Windows`
+    (donde existe la carpeta `C:\\Windows\\System` que sombrea al namespace .NET `System`).
+
+    Retorna `True` si detectó colisión y reubicó el CWD / limpió `sys.path`.
+    """
+    try:
+        cwd_actual = Path.cwd()
+    except OSError:
+        return False
+
+    if not (cwd_actual / "System").is_dir():
+        return False
+
+    cwd_norm = str(cwd_actual.resolve()).lower()
+    destino = Path(fallback_dir) if fallback_dir is not None else Path(tempfile.gettempdir())
+    destino.mkdir(parents=True, exist_ok=True)
+    os.chdir(destino)
+
+    sys.path[:] = [
+        p
+        for p in sys.path
+        if p != "" and str(Path(p).resolve()).lower() != cwd_norm
+    ]
+    if "System" in sys.modules:
+        mod_sys = sys.modules["System"]
+        if getattr(mod_sys, "__file__", None) is None and hasattr(mod_sys, "__path__"):
+            del sys.modules["System"]
+    return True
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = _parse_args(argv)
 
@@ -357,6 +394,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         caption_hex=caption_hex_ini,
         icon_path=icon_path if icon_path.exists() else None,
     )
+
+    asegurar_cwd_seguro_para_pywebview()
 
     try:
         ui.run(

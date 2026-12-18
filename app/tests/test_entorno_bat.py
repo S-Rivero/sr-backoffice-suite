@@ -148,6 +148,9 @@ def test_iniciar_app_bat_autoinstalacion_si_falta_venv() -> None:
     assert pos_init_1 < pos_instalar < pos_init_2 < pos_gui, (
         "Flujo incorrecto en Iniciar_App.bat: _init_env -> Instalar_Entorno --no-pause -> _init_env -> gui."
     )
+    assert 'pushd "%DIR_SUITE%"' in texto, "Iniciar_App.bat debe usar pushd sobre %DIR_SUITE% para rutas UNC."
+    assert 'cd /d "%TEMP%"' in texto, "Iniciar_App.bat debe tener fallback a %TEMP% si falla pushd."
+    assert "popd" in texto, "Iniciar_App.bat debe liberar pushd con popd al finalizar."
 
 
 def test_desinstalar_entorno_bat_tres_escenarios_backup_y_autolimpieza() -> None:

@@ -622,6 +622,25 @@ def test_gui_icono_sr_existe_y_es_ico_valido() -> None:
     assert data[:4] == b"\x00\x00\x01\x00"
 
 
+def test_asegurar_cwd_seguro_para_pywebview_evita_colision_system(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Si el CWD contiene una subcarpeta `System` (caso C:\\Windows vía UNC), reubica el CWD."""
+    dir_peligroso = tmp_path / "fake_windows"
+    (dir_peligroso / "System").mkdir(parents=True)
+    dir_seguro = tmp_path / "safe_dir"
+    dir_seguro.mkdir()
+
+    monkeypatch.chdir(dir_peligroso)
+    cambio = gui_main.asegurar_cwd_seguro_para_pywebview(fallback_dir=dir_seguro)
+    assert cambio is True
+    assert Path.cwd().resolve() == dir_seguro.resolve()
+
+    # En un directorio seguro sin subcarpeta `System`, es no-op
+    assert gui_main.asegurar_cwd_seguro_para_pywebview(fallback_dir=tmp_path) is False
+
+
 
 
 
