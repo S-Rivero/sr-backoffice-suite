@@ -8,6 +8,13 @@ El formato está basado en [Keep a Changelog 1.1.0](https://keepachangelog.com/e
 
 ## [Unreleased]
 
+### Added
+- **Motor unificado de Conciliación de Subdiarios IVA (`subdiarios_iva/in_insumos.py`, `proc_motor_iva.py`, `out_reporte_iva.py`):** búsqueda recursiva (`rglob`) en subcarpetas anuales con soporte `.xlsx`/`.xls`/`.csv`, 100% aritmética en `Decimal` (`ROUND_HALF_UP`), conversión automática de moneda extranjera (USD) con `Tipo Cambio` de ARCA como fuente de verdad (`[ALERTA USD]`), cruce jerárquico en 3 niveles (evitando confundir Factura con Nota de Crédito `[ALERTA TIPO]` y detectando `[NRO DISTINTO]`), validación separada de percepciones/otros tributos (`[DIF. PERCEPCIONES]` / `[DIF. IVA]` / `[DIF. NETO]` / `[DIF. TOTAL]`), regla de fechas con cruce inter-período en modo Rango (`[ALERTA MES]`) y reportes Excel Opción A (`1_Resumen`, `2_Revisar`, `3_Exactos` en mes individual; `Resumen_Consolidado`, `Alertas_Interperiodo` y solapas `AAAA_MM` en rango) (ver [DEC-013](docs/decisions/DEC-013-motor-unificado-subdiarios-iva-erp-arca.md)).
+- **Servicio `subdiarios.compras_rango` y suite `app/tests/test_subdiarios_iva.py`:** registro en `services/registry.py` (`conciliar_rango_compras`) y 7 pruebas aisladas en `tmp_path` cubriendo insumos recursivos/`.csv`, 3 niveles, percepciones, fechas/inter-período, USD, encabezados abreviados `I.V.A.` y reportes Opción A.
+
+### Changed
+- **Fachadas y GUI de Subdiarios IVA (`proc_compras.py`, `proc_ventas_arca.py`, `gui/state.py`, `gui/scanners.py`, `gui/tabs/tab_subdiarios.py`):** reescritura como fachadas delgadas sobre el motor unificado (preservando `proc_correlatividad_ventas.py` intacto), habilitación del modo Rango `Desde/Hasta` en Compras (quitando `Próximamente en F2`), checklist recursivo unificado vía `in_insumos.py`, prefijo protegido `AAAA_MM` y regeneración limpia de los baselines DEMO de Compras y Ventas.
+
 ### Fixed
 - **Arranque nativo `pywebview` desde rutas de red UNC (`Iniciar_App.bat`, `gui/app.py`):** al abrir `Iniciar_App.bat` desde una ruta UNC (`\\servidor\...`), `cmd.exe` caía en `C:\Windows`, cuya carpeta `C:\Windows\System` sombreaba el namespace `.NET` `System` de `pythonnet` (`ImportError: cannot import name 'Array' from 'System'`). Se resuelve con defensa en 2 capas sin hardcodear ninguna IP: `pushd "%DIR_SUITE%"` (fallback `%TEMP%` + `popd`) en `Iniciar_App.bat` y `asegurar_cwd_seguro_para_pywebview()` antes de `ui.run(native=True, ...)` en `gui/app.py`.
 

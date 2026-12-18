@@ -3,9 +3,17 @@ Paquete `subdiarios_iva` — SR BackOffice Suite
 Conciliación de Subdiarios IVA (ARCA vs. ERP Compras y Ventas) y Auditoría de Correlatividad de Ventas.
 """
 
-from sr_backoffice.subdiarios_iva import proc_compras, proc_correlatividad_ventas, proc_ventas_arca
+from sr_backoffice.subdiarios_iva import (
+    in_insumos,
+    out_reporte_iva,
+    proc_compras,
+    proc_correlatividad_ventas,
+    proc_motor_iva,
+    proc_ventas_arca,
+)
 from sr_backoffice.subdiarios_iva.proc_compras import (
     buscar_archivos_entrada,
+    conciliar_rango_compras,
     ejecutar_conciliacion_subdiario_compras,
     ejecutar_matcheo_jerarquico,
     generar_excel_resultado,
@@ -30,6 +38,9 @@ from sr_backoffice.subdiarios_iva.proc_ventas_arca import (
 )
 
 __all__ = [
+    "in_insumos",
+    "proc_motor_iva",
+    "out_reporte_iva",
     "proc_compras",
     "proc_ventas_arca",
     "proc_correlatividad_ventas",
@@ -38,6 +49,7 @@ __all__ = [
     "ejecutar_matcheo_jerarquico",
     "generar_excel_resultado",
     "ejecutar_conciliacion_subdiario_compras",
+    "conciliar_rango_compras",
     "buscar_archivos_entrada_ventas",
     "leer_arca_ventas",
     "leer_erp_ventas",

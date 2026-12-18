@@ -33,7 +33,7 @@ MODULOS_DESTINO_GUI: Dict[str, List[Tuple[str, Tuple[str, ...]]]] = {
         ("sr_backoffice.conciliaciones_mp.ingesta_mp.prep_cancelados", ("procesar_cancelados",)),
     ],
     "subdiarios_iva": [
-        ("sr_backoffice.subdiarios_iva.proc_compras", ("ejecutar_conciliacion_subdiario_compras",)),
+        ("sr_backoffice.subdiarios_iva.proc_compras", ("ejecutar_conciliacion_subdiario_compras", "conciliar_rango_compras")),
         ("sr_backoffice.subdiarios_iva.proc_ventas_arca", ("conciliar_rango_ventas", "conciliar_subdiario_ventas")),
         ("sr_backoffice.subdiarios_iva.proc_correlatividad_ventas", ("ejecutar_verificacion_ventas",)),
     ],

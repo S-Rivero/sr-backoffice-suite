@@ -156,10 +156,18 @@ SERVICIOS_REGISTRADOS: Dict[str, ServiceSpec] = {
     "subdiarios.compras": ServiceSpec(
         id="subdiarios.compras",
         modulo="subdiarios_iva",
-        titulo="Conciliación Subdiario IVA Compras (ARCA vs ERP)",
-        descripcion="Cruza Mis Comprobantes Recibidos (ARCA) vs Libro IVA Compras (ERP).",
+        titulo="Conciliación Subdiario IVA Compras (Mes Individual)",
+        descripcion="Cruza Mis Comprobantes Recibidos (ARCA) vs Libro IVA Compras (ERP) de un mes.",
         module_path="sr_backoffice.subdiarios_iva.proc_compras",
         attr_name="ejecutar_conciliacion_subdiario_compras",
+    ),
+    "subdiarios.compras_rango": ServiceSpec(
+        id="subdiarios.compras_rango",
+        modulo="subdiarios_iva",
+        titulo="Conciliación Subdiario IVA Compras (Rango)",
+        descripcion="Cruza Libro IVA Compras (ERP) vs ARCA consolidado por rango de meses con cruce inter-período.",
+        module_path="sr_backoffice.subdiarios_iva.proc_compras",
+        attr_name="conciliar_rango_compras",
     ),
     "subdiarios.ventas_arca": ServiceSpec(
         id="subdiarios.ventas_arca",

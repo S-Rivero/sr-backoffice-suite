@@ -5,7 +5,7 @@ SR BackOffice Suite — Pestaña 04: Subdiarios IVA (Mix por tarea: ARCA vs ERP 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Sequence
+from typing import Any, Callable, Dict, Literal, Optional
 
 from sr_backoffice.core.config_negocio import get_erp_config
 from sr_backoffice.core.paths import get_path
@@ -14,47 +14,21 @@ from sr_backoffice.gui.components.module_flow import (
     render_bloque_entradas,
     render_bloque_resultados,
 )
-from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
+from sr_backoffice.gui.components.ui_kit import page_header, section_card
 from sr_backoffice.gui.state import OPCIONES_ANIO, OPCIONES_MES
 from sr_backoffice.services import ejecutar_servicio
+from sr_backoffice.subdiarios_iva.in_insumos import buscar_archivo_individual
 
 
 def _buscar_insumo_subdiario(
     carpeta: Path,
     mes: str,
     anio: str,
-    palabras_clave: Sequence[str],
+    tipo: Literal["compras", "ventas"],
+    fuente: Literal["erp", "arca"],
 ) -> Optional[Path]:
-    """Detecta el archivo más reciente en `carpeta` que coincida con período y tipo."""
-    if not carpeta.exists() or not carpeta.is_dir():
-        return None
-    mes_z = str(mes).zfill(2)
-    anio_s = str(anio)
-    tokens_periodo = (
-        f"{anio_s}-{mes_z}",
-        f"{anio_s}_{mes_z}",
-        f"{mes_z}-{anio_s}",
-        f"{mes_z}_{anio_s}",
-        f"{anio_s}{mes_z}",
-        f"{mes_z}{anio_s}",
-    )
-    candidatos = []
-    for f in carpeta.iterdir():
-        if not f.is_file() or f.name.startswith("~$") or f.name.startswith("."):
-            continue
-        nom_low = f.name.lower()
-        if not any(tok in nom_low for tok in tokens_periodo):
-            continue
-        if palabras_clave and not any(kw in nom_low for kw in palabras_clave):
-            continue
-        try:
-            candidatos.append((f.stat().st_mtime, f))
-        except Exception:
-            candidatos.append((0.0, f))
-    if not candidatos:
-        return None
-    candidatos.sort(key=lambda item: item[0], reverse=True)
-    return candidatos[0][1]
+    """Detecta recursivamente en `carpeta` el insumo del período usando `in_insumos.py`."""
+    return buscar_archivo_individual(carpeta, tipo=tipo, fuente=fuente, mes=mes, anio=anio)
 
 
 def construir_tab_subdiarios(
@@ -125,7 +99,7 @@ def construir_tab_subdiarios(
             def checklist_subdiarios() -> None:
                 mes = str(state["mes"]).zfill(2)
                 anio = str(state["anio"])
-                per_iso = f"{anio}-{mes}"
+                per_slug = f"{anio}_{mes}"
                 es_compras = state.get("sub_arca_tipo", "compras") == "compras"
 
                 slots = [
@@ -133,10 +107,10 @@ def construir_tab_subdiarios(
                         "label": f"Subdiario Compras ({erp_nombre})",
                         "destino_dir": dir_erp,
                         "detectado": _buscar_insumo_subdiario(
-                            dir_erp, mes, anio, ("compra",)
+                            dir_erp, mes, anio, "compras", "erp"
                         ),
                         "requerido": es_compras,
-                        "prefijo_fijo": f"{erp_nombre}_Compras_{per_iso}",
+                        "prefijo_fijo": f"{erp_nombre}_Compras_{per_slug}",
                         "extensiones": [".xls", ".xlsx", ".csv"],
                         "descripcion": f"Libro IVA Compras exportado desde {erp_nombre} para {mes}/{anio}.",
                     },
@@ -144,10 +118,10 @@ def construir_tab_subdiarios(
                         "label": "Comprobantes Recibidos (ARCA)",
                         "destino_dir": dir_arca,
                         "detectado": _buscar_insumo_subdiario(
-                            dir_arca, mes, anio, ("compra", "recibid")
+                            dir_arca, mes, anio, "compras", "arca"
                         ),
                         "requerido": es_compras,
-                        "prefijo_fijo": f"ARCA_Compras_{per_iso}",
+                        "prefijo_fijo": f"ARCA_Compras_{per_slug}",
                         "extensiones": [".csv", ".xlsx", ".xls"],
                         "descripcion": f"Mis Comprobantes Recibidos de ARCA para {mes}/{anio}.",
                     },
@@ -155,10 +129,10 @@ def construir_tab_subdiarios(
                         "label": f"Subdiario Ventas ({erp_nombre})",
                         "destino_dir": dir_erp,
                         "detectado": _buscar_insumo_subdiario(
-                            dir_erp, mes, anio, ("venta",)
+                            dir_erp, mes, anio, "ventas", "erp"
                         ),
                         "requerido": not es_compras,
-                        "prefijo_fijo": f"{erp_nombre}_Ventas_{per_iso}",
+                        "prefijo_fijo": f"{erp_nombre}_Ventas_{per_slug}",
                         "extensiones": [".xls", ".xlsx", ".csv"],
                         "descripcion": f"Libro IVA Ventas exportado desde {erp_nombre} para {mes}/{anio}.",
                     },
@@ -166,10 +140,10 @@ def construir_tab_subdiarios(
                         "label": "Comprobantes Emitidos (ARCA)",
                         "destino_dir": dir_arca,
                         "detectado": _buscar_insumo_subdiario(
-                            dir_arca, mes, anio, ("venta", "emitid")
+                            dir_arca, mes, anio, "ventas", "arca"
                         ),
                         "requerido": not es_compras,
-                        "prefijo_fijo": f"ARCA_Ventas_{per_iso}",
+                        "prefijo_fijo": f"ARCA_Ventas_{per_slug}",
                         "extensiones": [".csv", ".xlsx", ".xls"],
                         "descripcion": f"Mis Comprobantes Emitidos de ARCA para {mes}/{anio}.",
                     },
@@ -231,19 +205,17 @@ def construir_tab_subdiarios(
                     ui.label("Modalidad de Conciliación (Compras):").classes(
                         "text-xs font-semibold sr-muted"
                     )
-                    with ui.column().classes("w-full gap-2 pl-1"):
-                        ui.radio(
-                            {"individual": "Mes Individual Seleccionado (Período Global)"},
-                            value="individual",
-                        ).props("dense").classes("text-xs sr-text")
-                        with ui.row().classes("items-center gap-2 opacity-60"):
-                            ui.radio(
-                                {"rango": "Rango de Períodos (Consolidado mensual)"},
-                                value=None,
-                            ).props("dense disable").classes("text-xs sr-muted")
-                            status_badge("Próximamente en F2", tone="warn")
+                    ui.radio(
+                        {
+                            "individual": "Mes Individual Seleccionado (3 solapas: Resumen / Revisar / Exactos)",
+                            "rango": "Rango de Períodos (Consolidado + Alertas Inter-Período + Meses)",
+                        },
+                        value=state.get("modo_arca_compras", "individual"),
+                        on_change=lambda e: state.update({"modo_arca_compras": e.value}),
+                    ).props("dense").classes("text-xs sr-text")
 
-                    with ui.row().classes("w-full items-center gap-3 sr-card-alt p-3"):
+                    row_comp_indiv = ui.row().classes("w-full items-center gap-3 sr-card-alt p-3")
+                    with row_comp_indiv:
                         ui.label("Período activo:").classes("text-xs font-semibold sr-muted")
                         lbl_per_comp = ui.label(
                             f"Mes: {state['mes']} / Año: {state['anio']}"
@@ -253,8 +225,49 @@ def construir_tab_subdiarios(
                                 lbl, "text", f"Mes: {m} / Año: {a}"
                             )
                         )
+                    row_comp_indiv.bind_visibility_from(
+                        state, "modo_arca_compras", backward=lambda m: m == "individual"
+                    )
+
+                    row_comp_rango = ui.row().classes(
+                        "w-full items-center gap-3 sr-card-alt p-3 flex-wrap"
+                    )
+                    with row_comp_rango:
+                        ui.label("Desde:").classes("text-xs sr-muted")
+                        ui.select(
+                            options=OPCIONES_MES,
+                            value=state.get("compras_mes_desde", "01"),
+                            on_change=lambda e: state.update({"compras_mes_desde": e.value}),
+                        ).props("dense options-dense outlined").classes("w-20 text-xs")
+                        ui.select(
+                            options=OPCIONES_ANIO,
+                            value=state.get("compras_anio_desde", "2026"),
+                            on_change=lambda e: state.update({"compras_anio_desde": e.value}),
+                        ).props("dense options-dense outlined").classes("w-24 text-xs")
+                        ui.label("Hasta:").classes("text-xs sr-muted ml-2")
+                        ui.select(
+                            options=OPCIONES_MES,
+                            value=state.get("compras_mes_hasta", "07"),
+                            on_change=lambda e: state.update({"compras_mes_hasta": e.value}),
+                        ).props("dense options-dense outlined").classes("w-20 text-xs")
+                        ui.select(
+                            options=OPCIONES_ANIO,
+                            value=state.get("compras_anio_hasta", "2026"),
+                            on_change=lambda e: state.update({"compras_anio_hasta": e.value}),
+                        ).props("dense options-dense outlined").classes("w-24 text-xs")
+                    row_comp_rango.bind_visibility_from(
+                        state, "modo_arca_compras", backward=lambda m: m == "rango"
+                    )
 
                     def run_subdiario_compras() -> Any:
+                        if state.get("modo_arca_compras") == "rango":
+                            return ejecutar_servicio(
+                                "subdiarios.compras_rango",
+                                mes_desde=state["compras_mes_desde"],
+                                anio_desde=state["compras_anio_desde"],
+                                mes_hasta=state["compras_mes_hasta"],
+                                anio_hasta=state["compras_anio_hasta"],
+                            )
                         return ejecutar_servicio(
                             "subdiarios.compras", state["mes"], state["anio"]
                         )
@@ -279,8 +292,8 @@ def construir_tab_subdiarios(
                     )
                     ui.radio(
                         {
-                            "individual": "Mes Individual Seleccionado (6 solapas)",
-                            "rango": "Rango de Períodos (Consolidado + Opción B por mes)",
+                            "individual": "Mes Individual Seleccionado (3 solapas: Resumen / Revisar / Exactos)",
+                            "rango": "Rango de Períodos (Consolidado + Alertas Inter-Período + Meses)",
                         },
                         value=state["modo_arca_ventas"],
                         on_change=lambda e: state.update({"modo_arca_ventas": e.value}),

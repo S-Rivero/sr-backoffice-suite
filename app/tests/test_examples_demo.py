@@ -417,7 +417,13 @@ def test_subdiarios_iva_prefijo_erp_custom(
         for out_xlsx in (out_compras, out_ventas):
             wb = openpyxl.load_workbook(out_xlsx, data_only=True)
             try:
-                assert "Solo en MIERP" in wb.sheetnames
+                assert wb.sheetnames == ["1_Resumen", "2_Revisar", "3_Exactos"]
+                headers_rev = [wb["2_Revisar"].cell(row=1, column=c).value for c in range(1, 18)]
+                assert "Comp. MIERP" in headers_rev
+                assert "Total MIERP" in headers_rev
+                assert "Fila MIERP" in headers_rev
+                titulo_res = str(wb["1_Resumen"]["A1"].value or "")
+                assert "MIERP" in titulo_res
             finally:
                 wb.close()
     finally:
