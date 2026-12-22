@@ -275,7 +275,7 @@ def construir_interfaz() -> None:
             )
 
     # Workspace central (flex-1 + consola plegable anclada al pie del área principal)
-    with ui.column().classes("sr-workspace w-full flex-1 p-5 max-w-[1440px] mx-auto gap-4"):
+    with ui.column().classes("sr-workspace w-full flex-1 p-5 gap-4"):
         with ui.tab_panels(value=primer_slug).props("animated=false").classes(
             "w-full bg-transparent p-0"
         ) as tab_panels:

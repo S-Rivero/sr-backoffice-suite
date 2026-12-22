@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 _DIR_ACTUAL = Path(__file__).resolve().parent
 PATH_COMPROBANTES_JSON = _DIR_ACTUAL / "comprobantes.json"
@@ -301,13 +301,220 @@ def cargar_equivalencias_cruce() -> Dict[str, set[str]]:
         raw_ovr = get_erp_config().get("equivalencias_tipos")
         if isinstance(raw_ovr, dict):
             for k, vals in raw_ovr.items():
-                if isinstance(vals, list):
-                    base.setdefault(str(k).strip().upper(), set()).update(
-                        str(v).strip().upper() for v in vals if str(v).strip()
-                    )
+                k_norm = str(k).strip().upper()
+                if k_norm and isinstance(vals, list):
+                    vals_norm = {str(v).strip().upper() for v in vals if str(v).strip()}
+                    if vals_norm:
+                        base[k_norm] = vals_norm
     except Exception:
         pass
     return base
+
+
+def _cargar_defaults_equivalencias() -> Dict[str, List[str]]:
+    """Lee únicamente los valores de fábrica de `EQUIVALENCIAS_CRUCE`."""
+    base: Dict[str, set[str]] = {
+        k.strip().upper(): {str(v).strip().upper() for v in vals if str(v).strip()}
+        for k, vals in _DEFAULT_EQUIVALENCIAS_CRUCE.items()
+    }
+    if PATH_COMPROBANTES_JSON.exists():
+        try:
+            with open(PATH_COMPROBANTES_JSON, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            raw_eq = data.get("EQUIVALENCIAS_CRUCE")
+            if isinstance(raw_eq, dict):
+                parsed: Dict[str, set[str]] = {}
+                for k, vals in raw_eq.items():
+                    k_norm = str(k).strip().upper()
+                    if k_norm and isinstance(vals, list):
+                        vals_norm = {str(v).strip().upper() for v in vals if str(v).strip()}
+                        if vals_norm:
+                            parsed[k_norm] = vals_norm
+                if parsed:
+                    base = parsed
+        except Exception:
+            pass
+    return {k: sorted(vals) for k, vals in sorted(base.items())}
+
+
+def obtener_tipos_canonicos_disponibles() -> List[str]:
+    """
+    Retorna la lista ordenada y deduplicada de todos los tipos canónicos de comprobante
+    conocidos (fábrica + equivalencias + overrides locales vigentes).
+    """
+    todos: set[str] = set()
+    todos.update(CODIGOS_AFIP_A_CANONICO.values())
+    todos.update(CANONICO_A_ERP_PROV.keys())
+    todos.update(CANONICO_A_NOMBRE_ARCHIVO.keys())
+    todos.update(MAPEO_TIPO_ERP_A_FISCAL.values())
+    todos.update(MAPEO_TIPO_ARCA_A_CANONICO.values())
+
+    for k, vals in cargar_equivalencias_cruce().items():
+        todos.add(k)
+        todos.update(vals)
+
+    todos.update(_overrides_negocio_tipos("mapeo_tipos_erp").values())
+    todos.update(_overrides_negocio_tipos("mapeo_tipos_arca").values())
+
+    return sorted({str(v).strip().upper() for v in todos if str(v).strip()})
+
+
+def obtener_tabla_mapeos_vigente(
+    config_dir: Optional[Path] = None,
+) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    Construye las 3 tablas vigentes de mapeo para la UI combinando defaults de fábrica
+    (`core/comprobantes.json`) con overrides locales (`negocio.local.json`):
+
+    - `erp_a_canonico`
+    - `arca_a_canonico`
+    - `equivalencias_cruce`
+
+    Cada fila retorna:
+    `{clave, valor_vigente, valor_default, es_personalizado, es_solo_local}`.
+    """
+    from sr_backoffice.core.config_negocio import leer_negocio_local
+
+    _, _, _, default_erp_raw, default_arca_raw = cargar_mapeos()
+    default_erp = {
+        str(k).strip().upper(): str(v).strip().upper()
+        for k, v in default_erp_raw.items()
+        if str(k).strip() and str(v).strip()
+    }
+    default_arca = {
+        str(k).strip().upper(): str(v).strip().upper()
+        for k, v in default_arca_raw.items()
+        if str(k).strip() and str(v).strip()
+    }
+    default_eq = _cargar_defaults_equivalencias()
+
+    local_data = leer_negocio_local(config_dir=config_dir)
+    erp_local = local_data.get("erp") if isinstance(local_data.get("erp"), dict) else {}
+
+    def _limpiar_str_map(raw: Any) -> Dict[str, str]:
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            str(k).strip().upper(): str(v).strip().upper()
+            for k, v in raw.items()
+            if str(k).strip() and str(v).strip()
+        }
+
+    def _limpiar_eq_map(raw: Any) -> Dict[str, List[str]]:
+        if not isinstance(raw, dict):
+            return {}
+        res: Dict[str, List[str]] = {}
+        for k, vals in raw.items():
+            k_norm = str(k).strip().upper()
+            if k_norm and isinstance(vals, (list, set, tuple)):
+                vals_norm = sorted({str(v).strip().upper() for v in vals if str(v).strip()})
+                if vals_norm:
+                    res[k_norm] = vals_norm
+        return res
+
+    ovr_erp = _limpiar_str_map(erp_local.get("mapeo_tipos_erp"))
+    ovr_arca = _limpiar_str_map(erp_local.get("mapeo_tipos_arca"))
+    ovr_eq = _limpiar_eq_map(erp_local.get("equivalencias_tipos"))
+
+    def _armar_filas_str(
+        defaults: Dict[str, str],
+        overrides: Dict[str, str],
+    ) -> List[Dict[str, Any]]:
+        filas: List[Dict[str, Any]] = []
+        for clave in sorted(set(defaults.keys()) | set(overrides.keys())):
+            val_def = defaults.get(clave)
+            en_ovr = clave in overrides
+            val_vig = overrides[clave] if en_ovr else str(val_def)
+            es_solo_local = val_def is None
+            es_personalizado = es_solo_local or (en_ovr and val_vig != val_def)
+            filas.append(
+                {
+                    "clave": clave,
+                    "valor_vigente": val_vig,
+                    "valor_default": val_def,
+                    "es_personalizado": es_personalizado,
+                    "es_solo_local": es_solo_local,
+                }
+            )
+        return filas
+
+    def _armar_filas_eq(
+        defaults: Dict[str, List[str]],
+        overrides: Dict[str, List[str]],
+    ) -> List[Dict[str, Any]]:
+        filas: List[Dict[str, Any]] = []
+        for clave in sorted(set(defaults.keys()) | set(overrides.keys())):
+            val_def = list(defaults[clave]) if clave in defaults else None
+            en_ovr = clave in overrides
+            val_vig = list(overrides[clave]) if en_ovr else list(val_def or [])
+            es_solo_local = val_def is None
+            es_personalizado = es_solo_local or (en_ovr and val_vig != val_def)
+            filas.append(
+                {
+                    "clave": clave,
+                    "valor_vigente": val_vig,
+                    "valor_default": val_def,
+                    "es_personalizado": es_personalizado,
+                    "es_solo_local": es_solo_local,
+                }
+            )
+        return filas
+
+    return {
+        "erp_a_canonico": _armar_filas_str(default_erp, ovr_erp),
+        "arca_a_canonico": _armar_filas_str(default_arca, ovr_arca),
+        "equivalencias_cruce": _armar_filas_eq(default_eq, ovr_eq),
+    }
+
+
+def calcular_overrides_desde_borrador(
+    tabla_tipo: str,
+    filas_editadas: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Calcula el diff mínimo contra los defaults de fábrica (`core/comprobantes.json`)
+    para persistir en `negocio.local.json` únicamente las altas y modificaciones reales.
+    """
+    if tabla_tipo not in ("erp_a_canonico", "arca_a_canonico", "equivalencias_cruce"):
+        raise ValueError(f"Tipo de tabla de mapeo no soportado: {tabla_tipo}")
+
+    if tabla_tipo in ("erp_a_canonico", "arca_a_canonico"):
+        _, _, _, default_erp_raw, default_arca_raw = cargar_mapeos()
+        base_raw = default_erp_raw if tabla_tipo == "erp_a_canonico" else default_arca_raw
+        defaults_str = {
+            str(k).strip().upper(): str(v).strip().upper()
+            for k, v in base_raw.items()
+            if str(k).strip() and str(v).strip()
+        }
+        overrides_str: Dict[str, str] = {}
+        for fila in filas_editadas:
+            clave = str(fila.get("clave", "")).strip().upper()
+            valor = str(fila.get("valor_vigente", "")).strip().upper()
+            if not clave or not valor:
+                continue
+            val_def = defaults_str.get(clave)
+            if val_def is None or valor != val_def:
+                overrides_str[clave] = valor
+        return dict(sorted(overrides_str.items()))
+
+    defaults_eq = _cargar_defaults_equivalencias()
+    overrides_eq: Dict[str, List[str]] = {}
+    for fila in filas_editadas:
+        clave = str(fila.get("clave", "")).strip().upper()
+        raw_val = fila.get("valor_vigente")
+        if isinstance(raw_val, str):
+            items = [p.strip().upper() for p in raw_val.split(",") if p.strip()]
+        elif isinstance(raw_val, (list, set, tuple)):
+            items = [str(p).strip().upper() for p in raw_val if str(p).strip()]
+        else:
+            items = []
+        vals_clean = sorted(set(items))
+        if not clave or not vals_clean:
+            continue
+        val_def = defaults_eq.get(clave)
+        if val_def is None or vals_clean != val_def:
+            overrides_eq[clave] = vals_clean
+    return dict(sorted(overrides_eq.items()))
 
 
 def son_tipos_compatibles(tipo_a: Any, tipo_b: Any) -> bool:

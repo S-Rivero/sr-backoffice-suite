@@ -110,6 +110,88 @@ def recargar_negocio() -> Dict[str, Any]:
     return cargar_negocio(forzar=True)
 
 
+def leer_negocio_local(config_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """
+    Lee únicamente el archivo local de overrides `negocio.local.json` (sin fusionar
+    con `negocio.json`). Si el archivo no existe, retorna `{}`.
+    """
+    base_dir = Path(config_dir) if config_dir is not None else DIR_CONFIG
+    ruta_local = base_dir / "negocio.local.json"
+    if not ruta_local.exists():
+        return {}
+    return _leer_json(ruta_local)
+
+
+def guardar_erp_mapeos_locales(
+    mapeo_tipos_erp: Optional[Dict[str, str]] = None,
+    mapeo_tipos_arca: Optional[Dict[str, str]] = None,
+    equivalencias_tipos: Optional[Dict[str, List[str]]] = None,
+    config_dir: Optional[Path] = None,
+) -> Path:
+    """
+    Persiste en `negocio.local.json` los overrides de mapeos de comprobantes bajo
+    `erp.{mapeo_tipos_erp, mapeo_tipos_arca, equivalencias_tipos}` preservando
+    intactas todas las demás claves de `negocio.local.json` y recarga la caché
+    en memoria mediante `recargar_negocio()`.
+
+    Si alguno de los diccionarios recibidos está vacío, elimina esa clave puntual
+    sin romper la sección `erp`.
+    """
+    base_dir = Path(config_dir) if config_dir is not None else DIR_CONFIG
+    ruta_local = base_dir / "negocio.local.json"
+    ruta_local.parent.mkdir(parents=True, exist_ok=True)
+
+    data: Dict[str, Any] = leer_negocio_local(config_dir=config_dir)
+    tenia_erp = isinstance(data.get("erp"), dict)
+    erp_section: Dict[str, Any] = copy.deepcopy(data["erp"]) if tenia_erp else {}
+
+    if mapeo_tipos_erp is not None:
+        limpio_erp = {
+            str(k).strip().upper(): str(v).strip().upper()
+            for k, v in mapeo_tipos_erp.items()
+            if str(k).strip() and str(v).strip()
+        }
+        if limpio_erp:
+            erp_section["mapeo_tipos_erp"] = dict(sorted(limpio_erp.items()))
+        else:
+            erp_section.pop("mapeo_tipos_erp", None)
+
+    if mapeo_tipos_arca is not None:
+        limpio_arca = {
+            str(k).strip().upper(): str(v).strip().upper()
+            for k, v in mapeo_tipos_arca.items()
+            if str(k).strip() and str(v).strip()
+        }
+        if limpio_arca:
+            erp_section["mapeo_tipos_arca"] = dict(sorted(limpio_arca.items()))
+        else:
+            erp_section.pop("mapeo_tipos_arca", None)
+
+    if equivalencias_tipos is not None:
+        limpio_eq: Dict[str, List[str]] = {}
+        for k, vals in equivalencias_tipos.items():
+            k_clean = str(k).strip().upper()
+            if not k_clean or not isinstance(vals, (list, set, tuple)):
+                continue
+            vals_clean = sorted({str(v).strip().upper() for v in vals if str(v).strip()})
+            if vals_clean:
+                limpio_eq[k_clean] = vals_clean
+        if limpio_eq:
+            erp_section["equivalencias_tipos"] = dict(sorted(limpio_eq.items()))
+        else:
+            erp_section.pop("equivalencias_tipos", None)
+
+    if erp_section or tenia_erp:
+        data["erp"] = erp_section
+
+    ruta_local.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    recargar_negocio()
+    return ruta_local
+
+
 def get_erp_config(
     config_dir: Optional[Path] = None,
     negocio_file: Optional[Path] = None,

@@ -12,6 +12,7 @@ from sr_backoffice.gui.components.console import (
 )
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.header import construir_cabecera
+from sr_backoffice.gui.components.maestros_panel import render_editor_maestros
 from sr_backoffice.gui.components.module_flow import (
     escanear_resultados_recientes,
     formatear_tamano,
@@ -61,6 +62,7 @@ __all__ = [
     "page_header",
     "render_bloque_entradas",
     "render_bloque_resultados",
+    "render_editor_maestros",
     "sanitizar_comentario",
     "section_card",
     "status_badge",
