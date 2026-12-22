@@ -463,8 +463,9 @@ body.theme-daylight_slate .sr-badge-error {
 }
 .sr-splitter .q-splitter__separator {
   background-color: var(--sr-border) !important;
-  width: 3px !important;
+  width: 4px !important;
   border-radius: 9999px;
+  cursor: col-resize;
   transition: background-color 0.15s ease;
 }
 .sr-splitter .q-splitter__separator:hover {

@@ -3,11 +3,12 @@ SR BackOffice Suite — Pestaña Final: Configuración, Rutas y Personalización
 
 Patrón Master–Detail compacto con transición suave y scroll interno exclusivo:
 - Panel derecho CERRADO por defecto al ingresar.
-- 4 secciones en orden fijo:
+- 5 secciones en orden fijo:
   1. 🎨 Preferencias de Interfaz
   2. 🧭 Menú Lateral y Categorías
   3. 🧩 Módulos y Carpetas
   4. 📁 Rutas y Entorno Local
+  5. 🗂️ Mapeos y Maestros de Equivalencias
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from sr_backoffice.gui.components.config_dialogs import (
     abrir_dialogo_renombrar_modulo,
 )
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
+from sr_backoffice.gui.components.maestros_panel import render_editor_maestros
 from sr_backoffice.gui.components.ui_kit import page_header, section_card, status_badge
 from sr_backoffice.gui.theme import (
     DEFAULT_DENSITY,
@@ -87,6 +89,12 @@ _SECCIONES_CONFIG: List[Tuple[str, str, str, str]] = [
         "Rutas y Entorno Local",
         "Overrides del proyecto en app/config/entorno.local.json y sincronización de carpetas",
     ),
+    (
+        "maestros",
+        "🗂️",
+        "Mapeos y Maestros de Equivalencias",
+        "Tablas de equivalencias y mapeos por módulo (Subdiarios IVA y futuros maestros)",
+    ),
 ]
 
 _ALCANCE_SECCION: Dict[str, Tuple[str, str]] = {
@@ -94,6 +102,7 @@ _ALCANCE_SECCION: Dict[str, Tuple[str, str]] = {
     "sidebar": ("Usuario (Local)", "info"),
     "modulos": ("Usuario + Proyecto", "primary"),
     "rutas": ("Proyecto (app/config/)", "warn"),
+    "maestros": ("Proyecto (negocio.local.json)", "warn"),
 }
 
 
@@ -131,8 +140,7 @@ def construir_tab_config(
     from nicegui import ui
 
     seccion_activa: Dict[str, Optional[str]] = {"key": None}
-    ultima_seccion_render: Dict[str, Optional[str]] = {"key": None}
-    layout_refs: Dict[str, Any] = {"lista": None, "inspector": None}
+    split_ancho: Dict[str, float] = {"pct": 34.0}
 
     def verificar_disponible() -> Tuple[bool, str]:
         return esta_ocupado_runner(state, log_console_ref)
@@ -146,26 +154,6 @@ def construir_tab_config(
         panel_lista_secciones.refresh()
         if seccion_activa["key"] is not None:
             panel_inspector_contenido.refresh()
-
-    def _aplicar_clases_panel(abierto: bool) -> None:
-        col_lista = layout_refs.get("lista")
-        col_inspector = layout_refs.get("inspector")
-        if col_lista is not None:
-            if abierto:
-                col_lista.classes(remove="w-full", add="w-[36%] min-w-[300px]")
-            else:
-                col_lista.classes(remove="w-[36%] min-w-[300px]", add="w-full")
-        if col_inspector is not None:
-            if abierto:
-                col_inspector.classes(
-                    remove="w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0",
-                    add="w-[64%] opacity-100 translate-x-0 ml-4",
-                )
-            else:
-                col_inspector.classes(
-                    remove="w-[64%] opacity-100 translate-x-0 ml-4",
-                    add="w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0",
-                )
 
     def _obtener_categorias_estado() -> Tuple[List[str], Dict[str, str]]:
         cats = state.get("sidebar_categorias")
@@ -267,19 +255,22 @@ def construir_tab_config(
             _refrescar_vistas()
 
     def _toggle_seccion(key: str) -> None:
+        estaba_abierto = seccion_activa["key"] is not None
         if seccion_activa["key"] == key:
             _cerrar_inspector()
             return
         seccion_activa["key"] = key
-        ultima_seccion_render["key"] = key
-        _aplicar_clases_panel(True)
-        panel_lista_secciones.refresh()
-        panel_inspector_contenido.refresh()
+        if estaba_abierto:
+            panel_lista_secciones.refresh()
+            panel_inspector_contenido.refresh()
+        else:
+            panel_master_detail.refresh()
 
     def _cerrar_inspector() -> None:
+        if seccion_activa["key"] is None:
+            return
         seccion_activa["key"] = None
-        _aplicar_clases_panel(False)
-        panel_lista_secciones.refresh()
+        panel_master_detail.refresh()
 
     def _abrir_dialogo_renombrar_categoria(nombre_actual: str) -> None:
         with ui.dialog() as dlg, ui.card().classes("w-full max-w-md sr-dialog-card p-5 gap-3"):
@@ -903,7 +894,7 @@ def construir_tab_config(
         _, origen_datos = ent_origen.get("SR_DATA_DIR", ("", "default"))
         demo_val, _ = ent_origen.get("SR_DEMO_MODE", ("0", "default"))
 
-        resumen_por_key: Dict[str, Tuple[str, str]] = {
+        resumen_por_key: Dict[str, Optional[Tuple[str, str]]] = {
             "preferencias": (
                 f"{tema_spec['label']} · {'Categorías' if modo_sidebar == 'categorias' else 'Personalizado'} · IDs {'ON' if show_ids else 'OFF'}",
                 "primary",
@@ -920,13 +911,14 @@ def construir_tab_config(
                 f"DEMO={'ON' if demo_val == '1' else 'OFF'} · {origen_datos}",
                 _TONO_ORIGEN.get(origen_datos, "muted"),
             ),
+            "maestros": None,
         }
 
         with ui.column().classes("w-full gap-2.5"):
             for idx_sec, (key, emoji, titulo, desc) in enumerate(_SECCIONES_CONFIG, start=1):
                 es_activa = seccion_activa["key"] == key
                 extra_cls = " sr-config-row-active" if es_activa else ""
-                badge_txt, badge_tone = resumen_por_key[key]
+                resumen = resumen_por_key.get(key)
 
                 with ui.row().classes(
                     f"sr-config-row items-center justify-between px-3.5 py-3 gap-2.5 flex-nowrap{extra_cls}"
@@ -944,11 +936,13 @@ def construir_tab_config(
                                 tone=alcance_tone,
                                 extra_classes="text-[10px] py-0.5 px-2",
                             )
-                            status_badge(
-                                badge_txt,
-                                tone=badge_tone,
-                                extra_classes="text-[10px] py-0.5 px-2 max-w-full whitespace-normal",
-                            )
+                            if resumen is not None:
+                                badge_txt, badge_tone = resumen
+                                status_badge(
+                                    badge_txt,
+                                    tone=badge_tone,
+                                    extra_classes="text-[10px] py-0.5 px-2 max-w-full whitespace-normal",
+                                )
                     ui.icon(
                         "chevron_right" if not es_activa else "keyboard_double_arrow_right",
                         size="18px",
@@ -963,7 +957,7 @@ def construir_tab_config(
 
     @ui.refreshable
     def panel_inspector_contenido() -> None:
-        key_render = seccion_activa["key"] or ultima_seccion_render["key"]
+        key_render = seccion_activa["key"]
         if not key_render:
             return
         meta = next((s for s in _SECCIONES_CONFIG if s[0] == key_render), None)
@@ -1003,19 +997,40 @@ def construir_tab_config(
                 _render_editor_modulos(listar_modulos(orden="id"))
             elif key_render == "rutas":
                 _render_editor_rutas(cargar_entorno_con_origen())
+            elif key_render == "maestros":
+                render_editor_maestros(
+                    verificar_disponible=verificar_disponible,
+                    on_saved=_refrescar_vistas,
+                )
 
-    # Contenedor horizontal estable: la lista y el inspector transicionan suavemente sin desmontarse
-    with ui.row().classes("w-full flex-nowrap items-start gap-0"):
-        with ui.column().classes("sr-config-master w-full shrink-0 gap-0") as col_lista:
-            layout_refs["lista"] = col_lista
-            panel_lista_secciones()
+    @ui.refreshable
+    def panel_master_detail() -> None:
+        if seccion_activa["key"] is None:
+            with ui.column().classes("w-full gap-0"):
+                panel_lista_secciones()
+            return
 
-        with ui.column().classes(
-            "sr-config-inspector min-w-0 w-0 opacity-0 overflow-hidden pointer-events-none translate-x-4 ml-0 gap-0"
-        ) as col_inspector:
-            layout_refs["inspector"] = col_inspector
-            with section_card("p-0 gap-0 h-[calc(100vh-235px)] flex flex-col overflow-hidden"):
-                panel_inspector_contenido()
+        def _on_split_change(e: Any) -> None:
+            if e.value is not None:
+                split_ancho["pct"] = float(e.value)
+
+        with ui.splitter(
+            value=split_ancho["pct"],
+            limits=(22, 55),
+            on_change=_on_split_change,
+        ).classes("w-full sr-splitter h-[calc(100vh-235px)]") as splitter:
+            with splitter.before:
+                with ui.column().classes(
+                    "w-full h-full overflow-y-auto sr-inspector-scroll pr-3 gap-0"
+                ):
+                    panel_lista_secciones()
+
+            with splitter.after:
+                with ui.column().classes("w-full h-full pl-3 gap-0"):
+                    with section_card("p-0 gap-0 h-full w-full flex flex-col overflow-hidden"):
+                        panel_inspector_contenido()
+
+    panel_master_detail()
 
     if isinstance(log_console_ref, dict):
         log_console_ref.setdefault("on_tema_change", []).append(
