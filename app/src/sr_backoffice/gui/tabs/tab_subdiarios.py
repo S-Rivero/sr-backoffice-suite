@@ -105,47 +105,47 @@ def construir_tab_subdiarios(
                 slots = [
                     {
                         "label": f"Subdiario Compras ({erp_nombre})",
-                        "destino_dir": dir_erp,
+                        "destino_dir": dir_erp / anio,
                         "detectado": _buscar_insumo_subdiario(
                             dir_erp, mes, anio, "compras", "erp"
                         ),
                         "requerido": es_compras,
-                        "prefijo_fijo": f"{erp_nombre}_Compras_{per_slug}",
+                        "prefijo_fijo": f"{erp_nombre}_Subdiario_Compras_{per_slug}",
                         "extensiones": [".xls", ".xlsx", ".csv"],
-                        "descripcion": f"Libro IVA Compras exportado desde {erp_nombre} para {mes}/{anio}.",
+                        "descripcion": f"Libro IVA Compras exportado desde {erp_nombre} para {mes}/{anio} (se guarda en 1_Entrada/erp/{anio}/).",
                     },
                     {
                         "label": "Comprobantes Recibidos (ARCA)",
-                        "destino_dir": dir_arca,
+                        "destino_dir": dir_arca / anio,
                         "detectado": _buscar_insumo_subdiario(
                             dir_arca, mes, anio, "compras", "arca"
                         ),
                         "requerido": es_compras,
-                        "prefijo_fijo": f"ARCA_Compras_{per_slug}",
+                        "prefijo_fijo": f"ARCA_Subdiario_Compras_{per_slug}",
                         "extensiones": [".csv", ".xlsx", ".xls"],
-                        "descripcion": f"Mis Comprobantes Recibidos de ARCA para {mes}/{anio}.",
+                        "descripcion": f"Mis Comprobantes Recibidos de ARCA para {mes}/{anio} (se guarda en 1_Entrada/arca/{anio}/).",
                     },
                     {
                         "label": f"Subdiario Ventas ({erp_nombre})",
-                        "destino_dir": dir_erp,
+                        "destino_dir": dir_erp / anio,
                         "detectado": _buscar_insumo_subdiario(
                             dir_erp, mes, anio, "ventas", "erp"
                         ),
                         "requerido": not es_compras,
-                        "prefijo_fijo": f"{erp_nombre}_Ventas_{per_slug}",
+                        "prefijo_fijo": f"{erp_nombre}_Subdiario_Ventas_{per_slug}",
                         "extensiones": [".xls", ".xlsx", ".csv"],
-                        "descripcion": f"Libro IVA Ventas exportado desde {erp_nombre} para {mes}/{anio}.",
+                        "descripcion": f"Libro IVA Ventas exportado desde {erp_nombre} para {mes}/{anio} (se guarda en 1_Entrada/erp/{anio}/).",
                     },
                     {
                         "label": "Comprobantes Emitidos (ARCA)",
-                        "destino_dir": dir_arca,
+                        "destino_dir": dir_arca / anio,
                         "detectado": _buscar_insumo_subdiario(
                             dir_arca, mes, anio, "ventas", "arca"
                         ),
                         "requerido": not es_compras,
-                        "prefijo_fijo": f"ARCA_Ventas_{per_slug}",
+                        "prefijo_fijo": f"ARCA_Subdiario_Ventas_{per_slug}",
                         "extensiones": [".csv", ".xlsx", ".xls"],
-                        "descripcion": f"Mis Comprobantes Emitidos de ARCA para {mes}/{anio}.",
+                        "descripcion": f"Mis Comprobantes Emitidos de ARCA para {mes}/{anio} (se guarda en 1_Entrada/arca/{anio}/).",
                     },
                 ]
                 render_bloque_entradas(

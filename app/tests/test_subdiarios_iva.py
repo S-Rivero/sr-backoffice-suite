@@ -524,3 +524,13 @@ def test_otros_simetrico_y_mapeo_tipos_declarativo(
     assert res["resumen"]["cant_exactos"] == 1
     assert res["resumen"]["cant_alertas"] == 0
     assert res["resumen"]["cant_dif_montos"] == 0
+
+    # 4. Maestro de equivalencias muchos-a-muchos (LIQUIDACION_A <-> RESUMEN_BANCARIO y FACTURA_A, VENTA_CONTADO_A <-> FACTURA_A, 90 NC Otros)
+    from sr_backoffice.core.comprobantes import son_tipos_compatibles
+
+    assert son_tipos_compatibles("LIQUIDACION_A", "RESUMEN_BANCARIO") is True
+    assert son_tipos_compatibles("LIQUIDACION_A", "FACTURA_A") is True
+    assert son_tipos_compatibles("VENTA_CONTADO_A", "FACTURA_A") is True
+    assert normalizar_tipo_arca("90 - Nota de Crédito Otro Comprobante que No Cumple con la RG 1415 y sus Modif.") == "NOTA_CREDITO_OTROS"
+    assert son_tipos_compatibles("NOTA_CREDITO_OTROS", "RESUMEN_BANCARIO") is True
+    assert son_tipos_compatibles("FACTURA_A", "NOTA_CREDITO_A") is False

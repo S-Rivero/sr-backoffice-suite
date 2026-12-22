@@ -26,6 +26,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
+from sr_backoffice.core.comprobantes import son_tipos_compatibles
 from sr_backoffice.core.decimal_utils import parse_decimal, redondear_moneda
 
 TipoLibro = Literal["compras", "ventas"]
@@ -47,12 +48,8 @@ def _formatear_mm_aaaa(periodo: str) -> str:
 
 
 def _tipo_compatible(a: Dict[str, Any], p: Dict[str, Any]) -> bool:
-    """Verifica compatibilidad de familia/tipo evitando cruzar Factura con Nota de Crédito."""
-    fam_a = str(a.get("familia") or "OTRO")
-    fam_p = str(p.get("familia") or "OTRO")
-    if fam_a != "OTRO" and fam_p != "OTRO":
-        return fam_a == fam_p
-    return str(a.get("tipo_canonico") or "") == str(p.get("tipo_canonico") or "")
+    """Verifica compatibilidad de tipo/equivalencias (core/comprobantes.json + overrides negocio*.json)."""
+    return son_tipos_compatibles(a.get("tipo_canonico"), p.get("tipo_canonico"))
 
 
 def _dias_diferencia(a: Dict[str, Any], p: Dict[str, Any]) -> int:

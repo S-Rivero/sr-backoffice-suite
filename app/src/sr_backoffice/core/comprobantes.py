@@ -34,6 +34,7 @@ _DEFAULT_CODIGOS_AFIP_A_CANONICO: Dict[str, str] = {
     "063": "LIQUIDACION_A",
     "081": "TIQUE_FACTURA_A",
     "082": "TIQUE_FACTURA_B",
+    "090": "NOTA_CREDITO_OTROS",
     "099": "RESUMEN_BANCARIO",
     "201": "FACTURA_A",
     "202": "NOTA_DEBITO_A",
@@ -161,6 +162,8 @@ _DEFAULT_ARCA_A_CANONICO: Dict[str, str] = {
     "17 - LIQUIDACION DE SERVICIOS PUBLICOS CLASE A": "FACTURA_A",
     "63 - LIQUIDACIÓN A": "LIQUIDACION_A",
     "63 - LIQUIDACION A": "LIQUIDACION_A",
+    "90 - NOTA DE CRÉDITO OTRO COMPROBANTE QUE NO CUMPLE CON LA RG 1415 Y SUS MODIF.": "NOTA_CREDITO_OTROS",
+    "90 - NOTA DE CREDITO OTRO COMPROBANTE QUE NO CUMPLE CON LA RG 1415 Y SUS MODIF.": "NOTA_CREDITO_OTROS",
     "99 - OTRO COMPROBANTE QUE NO CUMPLE CON LA RG 1415 Y SUS MODIF.": "RESUMEN_BANCARIO",
     "5 - NOTA DE VENTA AL CONTADO A": "VENTA_CONTADO_A",
     "81 - TIQUE FACTURA A CONTROLADORES FISCALES": "TIQUE_FACTURA_A",
@@ -177,6 +180,14 @@ _DEFAULT_ARCA_A_CANONICO: Dict[str, str] = {
     "207 - NOTA DE DEBITO ELECTRONICA MIPYMES (FCE) B": "NOTA_DEBITO_B",
     "208 - NOTA DE CRÉDITO ELECTRÓNICA MIPYMES (FCE) B": "NOTA_CREDITO_B",
     "208 - NOTA DE CREDITO ELECTRONICA MIPYMES (FCE) B": "NOTA_CREDITO_B",
+}
+
+_DEFAULT_EQUIVALENCIAS_CRUCE: Dict[str, list[str]] = {
+    "LIQUIDACION_A": ["FACTURA_A", "RESUMEN_BANCARIO", "LIQUIDACION_A"],
+    "VENTA_CONTADO_A": ["FACTURA_A", "VENTA_CONTADO_A"],
+    "TIQUE_FACTURA_A": ["FACTURA_A", "TIQUE_FACTURA_A"],
+    "TIQUE_FACTURA_B": ["FACTURA_B", "TIQUE_FACTURA_B"],
+    "NOTA_CREDITO_OTROS": ["NOTA_CREDITO_A", "NOTA_CREDITO_B", "NOTA_CREDITO_C", "RESUMEN_BANCARIO", "NOTA_CREDITO_OTROS"],
 }
 
 
@@ -261,6 +272,69 @@ def normalizar_tipo_arca(tipo_str: Any) -> str:
     return MAPEO_TIPO_ARCA_A_CANONICO.get(t_sin_tilde, t_clean)
 
 
+def cargar_equivalencias_cruce() -> Dict[str, set[str]]:
+    """
+    Carga el maestro de equivalencias de cruce (muchos-a-muchos) desde
+    `core/comprobantes.json["EQUIVALENCIAS_CRUCE"]` fusionado con
+    `erp.equivalencias_tipos` en `negocio*.json`.
+    """
+    base: Dict[str, set[str]] = {
+        k.strip().upper(): {str(v).strip().upper() for v in vals}
+        for k, vals in _DEFAULT_EQUIVALENCIAS_CRUCE.items()
+    }
+    if PATH_COMPROBANTES_JSON.exists():
+        try:
+            with open(PATH_COMPROBANTES_JSON, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            raw_eq = data.get("EQUIVALENCIAS_CRUCE")
+            if isinstance(raw_eq, dict):
+                for k, vals in raw_eq.items():
+                    if isinstance(vals, list):
+                        base.setdefault(str(k).strip().upper(), set()).update(
+                            str(v).strip().upper() for v in vals if str(v).strip()
+                        )
+        except Exception:
+            pass
+    try:
+        from sr_backoffice.core.config_negocio import get_erp_config
+
+        raw_ovr = get_erp_config().get("equivalencias_tipos")
+        if isinstance(raw_ovr, dict):
+            for k, vals in raw_ovr.items():
+                if isinstance(vals, list):
+                    base.setdefault(str(k).strip().upper(), set()).update(
+                        str(v).strip().upper() for v in vals if str(v).strip()
+                    )
+    except Exception:
+        pass
+    return base
+
+
+def son_tipos_compatibles(tipo_a: Any, tipo_b: Any) -> bool:
+    """
+    Determina si dos tipos de comprobantes canónicos son compatibles para cruce
+    ARCA <-> ERP, consultando:
+      1. Igualdad exacta de tipo canónico.
+      2. Tabla maestra `EQUIVALENCIAS_CRUCE` (simétrica, extensible vía `negocio*.json`).
+      3. Misma familia fiscal (`FACTURA`, `NOTA_CREDITO`, `NOTA_DEBITO`, `RECIBO`).
+    Nunca cruza `FACTURA` con `NOTA_CREDITO` ni `NOTA_DEBITO`.
+    """
+    ta = _quitar_tildes(str(tipo_a or "").strip().upper())
+    tb = _quitar_tildes(str(tipo_b or "").strip().upper())
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    eq = cargar_equivalencias_cruce()
+    if tb in eq.get(ta, set()) or ta in eq.get(tb, set()):
+        return True
+    fam_a = familia_comprobante(ta)
+    fam_b = familia_comprobante(tb)
+    if fam_a != "OTRO" and fam_b != "OTRO":
+        return fam_a == fam_b
+    return False
+
+
 def familia_comprobante(tipo: Any) -> str:
     """
     Retorna la familia fiscal principal: 'FACTURA', 'NOTA_CREDITO', 'NOTA_DEBITO', 'RECIBO', etc.
@@ -272,7 +346,7 @@ def familia_comprobante(tipo: Any) -> str:
         return "NOTA_DEBITO"
     if "RECIBO" in t or "RC" in t:
         return "RECIBO"
-    if "FACTURA" in t or "FAC" in t or "FCE" in t or "FEB" in t or "FEA" in t:
+    if "FACTURA" in t or "VENTA_CONTADO" in t or "FAC" in t or "FCE" in t or "FEB" in t or "FEA" in t:
         return "FACTURA"
     return "OTRO"
 
