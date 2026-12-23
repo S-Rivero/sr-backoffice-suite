@@ -15,6 +15,7 @@ from sr_backoffice.gui.components.module_flow import (
     render_bloque_resultados,
 )
 from sr_backoffice.gui.components.ui_kit import page_header, section_card
+from sr_backoffice.gui.components.upload_modal import abrir_modal_carga_inteligente
 from sr_backoffice.gui.state import OPCIONES_ANIO, OPCIONES_MES
 from sr_backoffice.services import ejecutar_servicio
 from sr_backoffice.subdiarios_iva.in_insumos import buscar_archivo_individual
@@ -148,6 +149,22 @@ def construir_tab_subdiarios(
                         "descripcion": f"Mis Comprobantes Emitidos de ARCA para {mes}/{anio} (se guarda en 1_Entrada/arca/{anio}/).",
                     },
                 ]
+                def _abrir_carga_masiva() -> None:
+                    abrir_modal_carga_inteligente(
+                        titulo=f"Cargar Masivamente con Auto-Detección — Subdiarios IVA (ARCA / {erp_nombre})",
+                        modulo_default="subdiarios_iva",
+                        extensiones=[".xlsx", ".xls", ".csv"],
+                        descripcion=(
+                            f"Arrastrá uno o varios archivos de Compras o Ventas (ARCA o {erp_nombre}). "
+                            "El sistema identifica estructura y período automáticamente, avisa si un archivo "
+                            "corresponde a otro módulo y permite reasignar destinos manualmente."
+                        ),
+                        on_uploaded=lambda _rutas: checklist_subdiarios.refresh(),
+                        log_console_ref=log_console_ref,
+                        anio_default=anio,
+                        mes_default=mes,
+                    )
+
                 render_bloque_entradas(
                     titulo="Archivos de Entrada",
                     slots=slots,
@@ -157,6 +174,11 @@ def construir_tab_subdiarios(
                     subtitulo=(
                         f"Cargá los subdiarios de {erp_nombre} y ARCA con prefijo protegido "
                         f"para el período {mes}/{anio}."
+                    ),
+                    accion_extra=(
+                        "Cargar Muchos Automáticamente",
+                        "drive_folder_upload",
+                        _abrir_carga_masiva,
                     ),
                 )
 

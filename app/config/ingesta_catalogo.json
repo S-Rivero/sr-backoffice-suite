@@ -1,0 +1,456 @@
+{
+  "version": "1.0",
+  "descripcion": "Catálogo declarativo de destinos y firmas estructurales de ingesta. Extensible mediante ingesta_catalogo.local.json o archivos en app/config/ingesta.d/*.json sin modificar código Python.",
+  "modulos": {
+    "subdiarios_iva": {
+      "tipos": [
+        {
+          "id": "arca_compras",
+          "label": "ARCA — Compras",
+          "etiqueta_base": "ARCA · Compras",
+          "requiere_periodo": true,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/arca/{anio}",
+          "prefijo_tpl": "ARCA_Subdiario_Compras_{anio}_{mes}",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["fecha"],
+                ["punto de venta", "pto"],
+                ["numero desde", "nro. doc", "nro doc", "tipo doc"],
+                ["imp. total", "total", "neto gravado", "autorizacion", "denominacion"]
+              ],
+              "indicadores_texto": ["vendedor", "emisor", "recibidos"],
+              "excluir_indicadores_texto": ["comprador", "receptor", "emitidos"]
+            },
+            {
+              "tipo": "nombre_sin_contenido",
+              "requiere_grupos": [
+                ["arca", "afip", "mis comprobantes", "comprobantes recibid"],
+                ["compra", "recibid"]
+              ],
+              "excluir_tokens": ["venta", "emitid"]
+            }
+          ]
+        },
+        {
+          "id": "arca_ventas",
+          "label": "ARCA — Ventas",
+          "etiqueta_base": "ARCA · Ventas",
+          "requiere_periodo": true,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/arca/{anio}",
+          "prefijo_tpl": "ARCA_Subdiario_Ventas_{anio}_{mes}",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["fecha"],
+                ["punto de venta", "pto"],
+                ["numero desde", "nro. doc", "nro doc", "tipo doc"],
+                ["imp. total", "total", "neto gravado", "autorizacion", "denominacion"]
+              ],
+              "indicadores_texto": ["comprador", "receptor", "emitidos"],
+              "excluir_indicadores_texto": ["vendedor", "emisor", "recibidos"]
+            },
+            {
+              "tipo": "nombre_sin_contenido",
+              "requiere_grupos": [
+                ["arca", "afip", "mis comprobantes", "comprobantes emitid"],
+                ["venta", "emitid"]
+              ],
+              "excluir_tokens": ["compra", "recibid"]
+            }
+          ]
+        },
+        {
+          "id": "erp_compras",
+          "label": "{erp_nombre} — Compras",
+          "etiqueta_base": "{erp_nombre} · Compras",
+          "requiere_periodo": true,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/erp/{anio}",
+          "prefijo_tpl": "{erp_nombre}_Subdiario_Compras_{anio}_{mes}",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["fecha", "fec"],
+                ["comprobante", "comp"],
+                ["cuit", "nro. doc", "nro doc", "documento", "dni"],
+                ["neto", "iva", "total", "no grav", "nogr"]
+              ],
+              "grupos_prohibidos": [
+                ["punto de venta"],
+                ["numero desde"]
+              ],
+              "indicadores_texto": [
+                "iva compras",
+                "libro de compras",
+                "subdiario compras",
+                "subdiario de compras",
+                "proveedor",
+                "$ERP_SIGLAS_COMPRAS"
+              ],
+              "excluir_indicadores_texto": [
+                "iva ventas",
+                "libro de ventas",
+                "subdiario ventas",
+                "subdiario de ventas"
+              ],
+              "indicadores_nombre_fallback": ["compra"],
+              "excluir_nombre_fallback": ["venta"]
+            },
+            {
+              "tipo": "posicional",
+              "min_columnas": 8,
+              "requiere_fecha": true,
+              "requiere_comprobante_pv_num": true,
+              "requiere_cuit": true,
+              "min_importes": 3,
+              "indicadores_texto": [
+                "iva compras",
+                "libro de compras",
+                "proveedor",
+                "$ERP_SIGLAS_COMPRAS"
+              ],
+              "excluir_indicadores_texto": [
+                "iva ventas",
+                "libro de ventas",
+                "cliente",
+                "producto:"
+              ],
+              "indicadores_nombre_fallback": ["compra"],
+              "excluir_nombre_fallback": ["venta"]
+            },
+            {
+              "tipo": "nombre_sin_contenido",
+              "requiere_grupos": [
+                ["$ERP_PREFIJOS", "$ERP_NOMBRE", "subdiario", "libro_iva", "libro iva"],
+                ["compra"]
+              ],
+              "excluir_tokens": ["arca", "afip", "venta"]
+            }
+          ]
+        },
+        {
+          "id": "erp_ventas",
+          "label": "{erp_nombre} — Ventas",
+          "etiqueta_base": "{erp_nombre} · Ventas",
+          "requiere_periodo": true,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/erp/{anio}",
+          "prefijo_tpl": "{erp_nombre}_Subdiario_Ventas_{anio}_{mes}",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["fecha", "fec"],
+                ["comprobante", "comp"],
+                ["cuit", "nro. doc", "nro doc", "documento", "dni"],
+                ["neto", "iva", "total", "no grav", "nogr"]
+              ],
+              "grupos_prohibidos": [
+                ["punto de venta"],
+                ["numero desde"]
+              ],
+              "indicadores_texto": [
+                "iva ventas",
+                "libro de ventas",
+                "subdiario ventas",
+                "subdiario de ventas",
+                "cliente",
+                "$ERP_SIGLAS_VENTAS"
+              ],
+              "excluir_indicadores_texto": [
+                "iva compras",
+                "libro de compras",
+                "subdiario compras",
+                "subdiario de compras"
+              ],
+              "indicadores_nombre_fallback": ["venta"],
+              "excluir_nombre_fallback": ["compra"]
+            },
+            {
+              "tipo": "posicional",
+              "min_columnas": 8,
+              "requiere_fecha": true,
+              "requiere_comprobante_pv_num": true,
+              "requiere_cuit": true,
+              "min_importes": 3,
+              "indicadores_texto": [
+                "iva ventas",
+                "libro de ventas",
+                "cliente",
+                "$ERP_SIGLAS_VENTAS"
+              ],
+              "excluir_indicadores_texto": [
+                "iva compras",
+                "libro de compras",
+                "proveedor",
+                "producto:"
+              ],
+              "indicadores_nombre_fallback": ["venta"],
+              "excluir_nombre_fallback": ["compra"]
+            },
+            {
+              "tipo": "nombre_sin_contenido",
+              "requiere_grupos": [
+                ["$ERP_PREFIJOS", "$ERP_NOMBRE", "subdiario", "libro_iva", "libro iva"],
+                ["venta"]
+              ],
+              "excluir_tokens": ["arca", "afip", "compra"]
+            }
+          ]
+        }
+      ]
+    },
+    "facturas_proveedores": {
+      "tipos": [
+        {
+          "expandir_desde": "proveedores",
+          "id": "{entidad}",
+          "label": "Bandeja {entidad_nombre}",
+          "etiqueta_base": "Proveedores · {entidad_nombre}",
+          "requiere_periodo": false,
+          "extensiones": [".pdf"],
+          "subruta": "1_Entrada/{entidad}",
+          "firmas": []
+        }
+      ]
+    },
+    "conciliacion_bancaria": {
+      "tipos": [
+        {
+          "expandir_desde": "bancos",
+          "id": "{entidad}_erp",
+          "label": "{entidad_titulo} — Reporte {erp_nombre}",
+          "etiqueta_base": "Bancos · {entidad_titulo} · {erp_nombre}",
+          "requiere_periodo": true,
+          "extensiones": [".xls", ".xlsx"],
+          "subruta": "1_Entrada/{entidad}",
+          "prefijo_tpl": "{anio}_{mes}-{erp_prefijo}-{entidad}",
+          "firmas": []
+        },
+        {
+          "expandir_desde": "bancos",
+          "id": "{entidad}_extracto",
+          "label": "{entidad_titulo} — Extracto Bancario",
+          "etiqueta_base": "Bancos · {entidad_titulo} · Extracto",
+          "requiere_periodo": true,
+          "extensiones": [".csv", ".xlsx", ".xls"],
+          "subruta": "1_Entrada/{entidad}",
+          "prefijo_tpl": "{anio}_{mes}-Movimientos-{entidad_titulo}",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["fecha"],
+                ["concepto", "descripcion", "movimiento", "detalle"],
+                ["debito", "credito", "importe", "monto"],
+                ["saldo"]
+              ],
+              "indicadores_texto": ["$ENTIDAD"],
+              "indicadores_nombre_fallback": ["$ENTIDAD"]
+            }
+          ]
+        },
+        {
+          "expandir_desde": "bancos",
+          "id": "{entidad}_resumen_pdf",
+          "label": "{entidad_titulo} — Resumen Oficial PDF",
+          "etiqueta_base": "Bancos · {entidad_titulo} · Resumen PDF",
+          "requiere_periodo": true,
+          "extensiones": [".pdf"],
+          "subruta": "1_Entrada/{entidad}",
+          "prefijo_tpl": "{anio}_{mes}-ResumenCuenta-{entidad_titulo}",
+          "firmas": []
+        }
+      ]
+    },
+    "conciliaciones_mp": {
+      "tipos": [
+        {
+          "id": "reportes_mp",
+          "label": "Reportes Mercado Pago",
+          "etiqueta_base": "MP · Reportes MP",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/reportes_mp",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["source_id", "external_reference", "operation_id", "id de operacion", "nro de operacion"],
+                ["transaction_amount", "net_received_amount", "monto", "importe"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pago_nube",
+          "label": "Pago Nube",
+          "etiqueta_base": "MP · Pago Nube",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/pago_nube",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["identificador de la orden", "numero de orden", "nro de orden", "order_id"],
+                ["medio de pago", "forma de pago", "cuotas"],
+                ["monto", "total", "importe"]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pdfs_visa",
+          "label": "PDFs Visa",
+          "etiqueta_base": "MP · PDFs Visa",
+          "requiere_periodo": false,
+          "extensiones": [".pdf"],
+          "subruta": "1_Entrada/pdfs_visa",
+          "firmas": []
+        },
+        {
+          "id": "movs_carteras",
+          "label": "Movimientos Carteras",
+          "etiqueta_base": "MP · Movimientos Carteras",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/movs_carteras",
+          "firmas": []
+        },
+        {
+          "id": "comprobantes_pendientes",
+          "label": "Comprobantes Pendientes",
+          "etiqueta_base": "MP · Comprobantes Pendientes",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/comprobantes_pendientes",
+          "firmas": []
+        },
+        {
+          "id": "cancelados",
+          "label": "Cancelados",
+          "etiqueta_base": "MP · Cancelados",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/cancelados",
+          "firmas": []
+        },
+        {
+          "id": "facturas_a_tiendas",
+          "label": "Facturas A Tiendas",
+          "etiqueta_base": "MP · Facturas A Tiendas",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/facturas_a_tiendas",
+          "firmas": []
+        },
+        {
+          "id": "facturas_externas",
+          "label": "Facturas Externas",
+          "etiqueta_base": "MP · Facturas Externas",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada/facturas_externas",
+          "firmas": []
+        }
+      ]
+    },
+    "analytics_ecommerce": {
+      "tipos": [
+        {
+          "id": "estadisticas_erp",
+          "label": "Estadísticas {erp_nombre}",
+          "etiqueta_base": "Analytics · Estadísticas {erp_nombre}",
+          "requiere_periodo": false,
+          "extensiones": [".xls", ".xlsx", ".csv"],
+          "subruta": "1_Entrada/estadisticas_erp",
+          "firmas": []
+        },
+        {
+          "id": "estad_prod_cf",
+          "label": "Estadísticas Prod. CF",
+          "etiqueta_base": "Analytics · Estad. Prod. CF",
+          "requiere_periodo": false,
+          "extensiones": [".xls", ".xlsx", ".csv"],
+          "subruta": "1_Entrada/estad_prod_cf",
+          "firmas": [
+            {
+              "tipo": "columnas",
+              "grupos_requeridos": [
+                ["fecha"],
+                ["comprobante", "comp"],
+                ["cantidad", "cant", "precio", "importe", "total"]
+              ],
+              "indicadores_texto": ["producto:", "totales producto"]
+            }
+          ]
+        },
+        {
+          "id": "mayor_gastos",
+          "label": "Mayor de Gastos",
+          "etiqueta_base": "Analytics · Mayor de Gastos",
+          "requiere_periodo": false,
+          "extensiones": [".xls", ".xlsx", ".csv"],
+          "subruta": "1_Entrada/mayor_gastos",
+          "firmas": []
+        },
+        {
+          "id": "listas_de_costos",
+          "label": "Listas de Costos (Maestro)",
+          "etiqueta_base": "Analytics · Listas de Costos",
+          "requiere_periodo": false,
+          "extensiones": [".xls", ".xlsx"],
+          "subruta": "3_Maestros/listas_de_costos",
+          "firmas": []
+        }
+      ]
+    },
+    "nivelacion_precios": {
+      "tipos": [
+        {
+          "id": "entrada_lotes",
+          "label": "Lotes de Precios",
+          "etiqueta_base": "Precios Web · Lotes",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls", ".csv"],
+          "subruta": "1_Entrada_Lotes",
+          "firmas": []
+        },
+        {
+          "id": "maestro_precios",
+          "label": "Maestro de Precios",
+          "etiqueta_base": "Precios Web · Maestro",
+          "requiere_periodo": false,
+          "extensiones": [".xlsx", ".xls"],
+          "subruta": "3_Maestro",
+          "firmas": []
+        }
+      ]
+    },
+    "etiquetas_zpl": {
+      "tipos": [
+        {
+          "id": "entrada_zpl",
+          "label": "Etiquetas ZPL (.txt / .zpl)",
+          "etiqueta_base": "Etiquetas ZPL · Entrada",
+          "requiere_periodo": false,
+          "extensiones": [".txt", ".zpl"],
+          "subruta": "1_Entrada",
+          "firmas": [
+            {
+              "tipo": "marcadores_texto",
+              "todos": ["^XA", "^XZ"]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

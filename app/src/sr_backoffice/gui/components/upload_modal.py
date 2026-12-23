@@ -481,3 +481,502 @@ def abrir_modal_carga(
             ).props("color=primary dense no-caps").classes("text-xs font-bold px-4")
 
     dlg.open()
+
+
+def guardar_lote_ingesta(
+    items: Sequence[Tuple[str, bytes, Any]],
+    reemplazar: bool = True,
+) -> Tuple[List[Path], List[str]]:
+    """
+    Guarda en disco únicamente los ítems cuya `ResolucionIngesta` tenga `valido=True`.
+    Los ítems no válidos se omiten de forma segura sin escribir nada.
+
+    Parámetros:
+    - `items`: secuencia de tuplas `(nombre_original, contenido_bytes, resolucion)`.
+    - `reemplazar`: política de duplicados (`True` sobrescribe, `False` agrega `_2`, `_3`...).
+
+    Retorna `(rutas_guardadas, nombres_omitidos)`.
+    """
+    guardados: List[Path] = []
+    omitidos: List[str] = []
+    for nombre_orig, data, res in items:
+        if not bool(getattr(res, "valido", False)):
+            omitidos.append(str(nombre_orig))
+            continue
+        ruta_out = guardar_bytes_ingesta(
+            contenido=data,
+            destino_dir=Path(res.destino_dir),
+            nombre_original=nombre_orig,
+            prefijo_fijo=getattr(res, "prefijo_fijo", None),
+            comentario_adicional="",
+            reemplazar=reemplazar,
+        )
+        guardados.append(ruta_out)
+    return guardados, omitidos
+
+
+def abrir_modal_carga_inteligente(
+    titulo: str,
+    modulo_default: str,
+    detector: Optional[Callable[[str, bytes], Any]] = None,
+    extensiones: Optional[Sequence[str]] = None,
+    descripcion: str = "",
+    on_uploaded: Optional[Callable[[List[Path]], Any]] = None,
+    log_console_ref: Optional[Dict[str, Any]] = None,
+    anio_default: Optional[str] = None,
+    mes_default: Optional[str] = None,
+) -> None:
+    """
+    Abre un diálogo modal inteligente multi-archivo (`--sr-*`, responsive `1366×768`)
+    con autodetección estructural de destino, aviso de compatibilidad cross-módulo,
+    vista previa fila por fila y rescate manual estructurado (sin Explorador de archivos).
+    """
+    from nicegui import ui
+
+    from sr_backoffice.gui.components.ingesta_detectors import (
+        ResolucionIngesta,
+        construir_destino_manual,
+        detectar_insumo_universal,
+        listar_modulos_ingesta,
+        listar_tipos_entrada_modulo,
+    )
+    from sr_backoffice.gui.components.ui_kit import status_badge
+    from sr_backoffice.gui.state import OPCIONES_ANIO, OPCIONES_MES
+
+    detector_fn: Callable[[str, bytes], Any] = detector or (
+        lambda nombre, data: detectar_insumo_universal(
+            nombre_original=nombre,
+            contenido=data,
+            modulo_contexto=modulo_default,
+        )
+    )
+
+    exts_norm: List[str] = []
+    if extensiones:
+        for ext in extensiones:
+            e_txt = str(ext).strip().lower()
+            if e_txt and not e_txt.startswith("."):
+                e_txt = f".{e_txt}"
+            if e_txt:
+                exts_norm.append(e_txt)
+    accept_str = ",".join(exts_norm)
+
+    anio_ini = str(anio_default or (OPCIONES_ANIO[-1] if OPCIONES_ANIO else "2026"))
+    if anio_ini not in OPCIONES_ANIO and OPCIONES_ANIO:
+        anio_ini = OPCIONES_ANIO[-1]
+    mes_ini = str(mes_default or "01").zfill(2)
+    if mes_ini not in OPCIONES_MES and OPCIONES_MES:
+        mes_ini = OPCIONES_MES[0]
+
+    modulos_opts: Dict[str, str] = {slug: lbl for slug, lbl in listar_modulos_ingesta()}
+    mod_def = modulo_default if modulo_default in modulos_opts else next(iter(modulos_opts), "subdiarios_iva")
+
+    modal_state: Dict[str, Any] = {
+        "reemplazar": True,
+        "seq": 0,
+        "items": [],  # List[Dict[str, Any]]
+    }
+
+    def _contar_estados() -> Tuple[int, int]:
+        validos = sum(1 for it in modal_state["items"] if bool(it["resolucion"].valido))
+        invalidos = len(modal_state["items"]) - validos
+        return validos, invalidos
+
+    with ui.dialog() as dlg, ui.card().classes(
+        "sr-dialog-card p-5 w-[720px] max-w-[95vw] gap-3"
+    ):
+        # Cabecera del modal
+        with ui.row().classes("w-full items-center justify-between gap-2"):
+            with ui.row().classes("items-center gap-2 min-w-0"):
+                ui.icon("drive_folder_upload", size="20px", color="primary")
+                ui.label(titulo).classes("font-bold text-base sr-heading truncate")
+            ui.button(icon="close", on_click=dlg.close).props(
+                "flat round dense"
+            ).classes("sr-muted")
+
+        if descripcion:
+            ui.label(descripcion).classes("text-xs sr-muted leading-relaxed")
+
+        # Zona Drag & Drop múltiple
+        upload_props = "flat bordered auto-upload"
+        if accept_str:
+            upload_props = f'accept="{accept_str}" {upload_props}'
+
+        up_label = "Arrastrá uno o varios archivos acá o hacé clic para seleccionar"
+        if exts_norm:
+            up_label = f"{up_label} ({', '.join(exts_norm)})"
+
+        async def _handle_upload(e: Any) -> None:
+            try:
+                nombre, data = await _leer_evento_upload(e)
+            except Exception as ex:
+                ui.notify(f"Error al leer archivo: {ex}", type="negative")
+                return
+
+            if exts_norm:
+                ext_archivo = Path(nombre).suffix.lower()
+                if ext_archivo not in exts_norm:
+                    ui.notify(
+                        f"Extensión no permitida ({ext_archivo or 'sin ext.'}). "
+                        f"Permitidas: {', '.join(exts_norm)}",
+                        type="warning",
+                    )
+                    return
+
+            try:
+                res = detector_fn(nombre, data)
+            except Exception as ex:
+                res = ResolucionIngesta(
+                    modulo=mod_def,
+                    tipo_id="",
+                    destino_dir=Path("."),
+                    prefijo_fijo=None,
+                    etiqueta="Error de detección",
+                    valido=False,
+                    motivo_error=f"Error al analizar el archivo: {ex}",
+                )
+
+            modal_state["seq"] += 1
+            sel_mod = res.modulo if res.modulo in modulos_opts else mod_def
+            tipos_mod = listar_tipos_entrada_modulo(sel_mod)
+            sel_tipo = (
+                res.tipo_id
+                if any(t["id"] == res.tipo_id for t in tipos_mod)
+                else (tipos_mod[0]["id"] if tipos_mod else "")
+            )
+
+            modal_state["items"].append(
+                {
+                    "id": modal_state["seq"],
+                    "nombre": nombre,
+                    "data": data,
+                    "resolucion": res,
+                    "editando": False,
+                    "sel_modulo": sel_mod,
+                    "sel_tipo": sel_tipo,
+                    "sel_anio": anio_ini,
+                    "sel_mes": mes_ini,
+                }
+            )
+            _render_lista()
+
+        uploader = ui.upload(
+            label=up_label,
+            multiple=True,
+            auto_upload=True,
+            on_upload=_handle_upload,
+        ).props(upload_props).classes("w-full")
+
+        resumen_row = ui.row().classes("w-full items-center justify-between gap-2 flex-wrap")
+        lista_container = ui.column().classes(
+            "w-full gap-2 max-h-[42vh] overflow-y-auto pr-1"
+        )
+
+        # Política de duplicados
+        ui.checkbox(
+            "Reemplazar si existe (destildado crea sufijo _2, _3...)",
+            value=True,
+            on_change=lambda e: (
+                modal_state.update({"reemplazar": bool(e.value)}),
+                _render_lista(),
+            ),
+        ).props("dense").classes("text-xs sr-text")
+
+        with ui.row().classes("w-full justify-end gap-2 mt-1 flex-wrap"):
+            ui.button("Cancelar", on_click=dlg.close).props(
+                "flat dense no-caps"
+            ).classes("text-xs sr-muted")
+            btn_guardar = ui.button(
+                "Guardar (0 válidos)",
+                icon="save",
+            ).props("color=primary dense no-caps").classes("text-xs font-bold px-4")
+
+        def _quitar_item(item_id: int) -> None:
+            modal_state["items"] = [it for it in modal_state["items"] if it["id"] != item_id]
+            _render_lista()
+
+        def _limpiar_todo() -> None:
+            modal_state["items"] = []
+            uploader.reset()
+            _render_lista()
+
+        def _render_lista() -> None:
+            resumen_row.clear()
+            lista_container.clear()
+            validos, invalidos = _contar_estados()
+            btn_guardar.text = f"Guardar ({validos} válido{'s' if validos != 1 else ''})"
+
+            if not modal_state["items"]:
+                with lista_container:
+                    with ui.row().classes("w-full items-center gap-2 sr-card-alt px-3 py-2"):
+                        ui.icon("info_outline", size="16px").classes("sr-muted")
+                        ui.label(
+                            "Todavía no cargaste archivos. Arrastrá uno o varios arriba para ver el destino detectado."
+                        ).classes("text-xs sr-muted italic")
+                return
+
+            with resumen_row:
+                with ui.row().classes("items-center gap-2 flex-wrap"):
+                    status_badge(
+                        f"{validos} reconocido(s)",
+                        tone="ok" if validos > 0 else "muted",
+                    )
+                    if invalidos > 0:
+                        status_badge(
+                            f"{invalidos} a omitir / revisar",
+                            tone="warn",
+                        )
+                ui.button("Vaciar lista", icon="delete_outline", on_click=_limpiar_todo).props(
+                    "flat dense no-caps size=sm"
+                ).classes("text-xs sr-muted")
+
+            reemplazar = bool(modal_state["reemplazar"])
+
+            with lista_container:
+                for it in modal_state["items"]:
+                    res = it["resolucion"]
+                    es_valido = bool(res.valido)
+                    es_otro_mod = bool(getattr(res, "compatible_otro_modulo", False)) and not es_valido
+
+                    with ui.column().classes(
+                        "w-full gap-2 sr-card-alt px-3 py-2.5 border sr-border rounded"
+                    ):
+                        with ui.row().classes(
+                            "w-full items-center justify-between gap-2 flex-wrap"
+                        ):
+                            with ui.column().classes("gap-0.5 flex-1 min-w-[220px] overflow-hidden"):
+                                with ui.row().classes("items-center gap-2 flex-wrap"):
+                                    ui.icon(
+                                        "check_circle"
+                                        if es_valido
+                                        else ("swap_horiz" if es_otro_mod else "warning_amber"),
+                                        size="16px",
+                                        color="positive"
+                                        if es_valido
+                                        else ("info" if es_otro_mod else "warning"),
+                                    )
+                                    ui.label(it["nombre"]).classes(
+                                        "text-xs font-semibold sr-heading truncate"
+                                    ).tooltip(it["nombre"])
+                                    if es_valido:
+                                        status_badge(res.etiqueta, tone="ok")
+                                    elif es_otro_mod:
+                                        status_badge(f"Otro módulo · {res.etiqueta}", tone="info")
+                                    else:
+                                        status_badge("Omitir", tone="warn")
+
+                                if es_valido:
+                                    ruta_preview = construir_nombre_destino(
+                                        nombre_original=it["nombre"],
+                                        destino_dir=Path(res.destino_dir),
+                                        prefijo_fijo=res.prefijo_fijo,
+                                        comentario_adicional="",
+                                        reemplazar=reemplazar,
+                                    )
+                                    ruta_txt = _ruta_relativa_legible(ruta_preview)
+                                    ui.label(f"→ {ruta_txt}").classes(
+                                        "text-[11px] font-mono sr-primary-text truncate"
+                                    ).tooltip(ruta_txt)
+                                elif es_otro_mod:
+                                    ui.label(res.motivo_error).classes("text-[11px] sr-muted")
+                                    ruta_sug = construir_nombre_destino(
+                                        nombre_original=it["nombre"],
+                                        destino_dir=Path(res.destino_dir),
+                                        prefijo_fijo=res.prefijo_fijo,
+                                        comentario_adicional="",
+                                        reemplazar=reemplazar,
+                                    )
+                                    ui.label(
+                                        f"Destino sugerido: {_ruta_relativa_legible(ruta_sug)}"
+                                    ).classes("text-[11px] font-mono sr-muted truncate")
+                                else:
+                                    ui.label(
+                                        res.motivo_error or "No se pudo determinar el destino automáticamente."
+                                    ).classes("text-[11px] sr-muted")
+
+                            with ui.row().classes("items-center gap-1 shrink-0"):
+                                if es_otro_mod:
+                                    def _aceptar_otro_modulo(item: Dict[str, Any] = it) -> None:
+                                        r_old = item["resolucion"]
+                                        item["resolucion"] = ResolucionIngesta(
+                                            modulo=r_old.modulo,
+                                            tipo_id=r_old.tipo_id,
+                                            destino_dir=r_old.destino_dir,
+                                            prefijo_fijo=r_old.prefijo_fijo,
+                                            etiqueta=r_old.etiqueta,
+                                            valido=True,
+                                            motivo_error="",
+                                            compatible_otro_modulo=False,
+                                        )
+                                        item["editando"] = False
+                                        _render_lista()
+
+                                    ui.button(
+                                        "Aceptar destino",
+                                        icon="drive_file_move",
+                                        on_click=_aceptar_otro_modulo,
+                                    ).props("outline color=info dense no-caps size=sm").classes(
+                                        "text-xs px-2"
+                                    )
+                                if not es_valido:
+                                    lbl_btn = "Cerrar" if it["editando"] else "Asignar destino"
+                                    ui.button(
+                                        lbl_btn,
+                                        icon="edit_location_alt" if not it["editando"] else "expand_less",
+                                        on_click=lambda item=it: (
+                                            item.update({"editando": not item["editando"]}),
+                                            _render_lista(),
+                                        ),
+                                    ).props("outline color=warning dense no-caps size=sm").classes(
+                                        "text-xs px-2"
+                                    )
+                                ui.button(
+                                    icon="close",
+                                    on_click=lambda iid=it["id"]: _quitar_item(iid),
+                                ).props("flat round dense size=sm").classes("sr-muted").tooltip(
+                                    "Quitar de la lista"
+                                )
+
+                        # Panel inline de rescate manual estructurado
+                        if it["editando"]:
+                            tipos_actuales = listar_tipos_entrada_modulo(it["sel_modulo"])
+                            tipos_opts = {t["id"]: t["label"] for t in tipos_actuales}
+                            if it["sel_tipo"] not in tipos_opts:
+                                it["sel_tipo"] = next(iter(tipos_opts), "")
+                            tipo_meta = next(
+                                (t for t in tipos_actuales if t["id"] == it["sel_tipo"]),
+                                None,
+                            )
+                            req_per = bool(tipo_meta.get("requiere_periodo", False)) if tipo_meta else False
+
+                            def _on_mod_change(e: Any, item: Dict[str, Any] = it) -> None:
+                                nuevo_mod = str(e.value or mod_def)
+                                item["sel_modulo"] = nuevo_mod
+                                nuevos_tipos = listar_tipos_entrada_modulo(nuevo_mod)
+                                item["sel_tipo"] = nuevos_tipos[0]["id"] if nuevos_tipos else ""
+                                _render_lista()
+
+                            def _on_tipo_change(e: Any, item: Dict[str, Any] = it) -> None:
+                                item["sel_tipo"] = str(e.value or "")
+                                _render_lista()
+
+                            def _confirmar_manual(item: Dict[str, Any] = it) -> None:
+                                nueva_res = construir_destino_manual(
+                                    modulo_slug=item["sel_modulo"],
+                                    tipo_id=item["sel_tipo"],
+                                    nombre_original=item["nombre"],
+                                    anio=item["sel_anio"],
+                                    mes=item["sel_mes"],
+                                )
+                                if not nueva_res.valido:
+                                    ui.notify(
+                                        nueva_res.motivo_error or "Destino inválido.",
+                                        type="warning",
+                                    )
+                                    return
+                                item["resolucion"] = nueva_res
+                                item["editando"] = False
+                                _render_lista()
+
+                            with ui.row().classes(
+                                "w-full items-center gap-2 pt-2 border-t sr-border flex-wrap"
+                            ):
+                                ui.select(
+                                    label="Módulo",
+                                    options=modulos_opts,
+                                    value=it["sel_modulo"],
+                                    on_change=_on_mod_change,
+                                ).props("dense options-dense outlined").classes(
+                                    "min-w-[170px] flex-1 text-xs"
+                                )
+                                ui.select(
+                                    label="Tipo de entrada",
+                                    options=tipos_opts,
+                                    value=it["sel_tipo"],
+                                    on_change=_on_tipo_change,
+                                ).props("dense options-dense outlined").classes(
+                                    "min-w-[190px] flex-1 text-xs"
+                                )
+                                if req_per:
+                                    ui.select(
+                                        label="Año",
+                                        options=OPCIONES_ANIO,
+                                        value=it["sel_anio"],
+                                        on_change=lambda e, item=it: item.update(
+                                            {"sel_anio": str(e.value or anio_ini)}
+                                        ),
+                                    ).props("dense options-dense outlined").classes("w-24 text-xs")
+                                    ui.select(
+                                        label="Mes",
+                                        options=OPCIONES_MES,
+                                        value=it["sel_mes"],
+                                        on_change=lambda e, item=it: item.update(
+                                            {"sel_mes": str(e.value or mes_ini).zfill(2)}
+                                        ),
+                                    ).props("dense options-dense outlined").classes("w-20 text-xs")
+
+                                ui.button(
+                                    "Confirmar",
+                                    icon="check",
+                                    on_click=_confirmar_manual,
+                                ).props("color=positive dense no-caps size=sm").classes(
+                                    "text-xs font-semibold px-2.5"
+                                )
+
+        def _guardar_lote() -> None:
+            validos, _ = _contar_estados()
+            if validos == 0:
+                ui.notify(
+                    "No hay archivos válidos para guardar. Asigná un destino o cargá archivos reconocidos.",
+                    type="warning",
+                )
+                return
+
+            reemplazar = bool(modal_state["reemplazar"])
+            lote_tuplas = [
+                (it["nombre"], it["data"], it["resolucion"]) for it in modal_state["items"]
+            ]
+            try:
+                guardados, omitidos = guardar_lote_ingesta(lote_tuplas, reemplazar=reemplazar)
+            except Exception as ex:
+                ui.notify(f"Error al guardar archivos: {ex}", type="negative")
+                return
+
+            if log_console_ref and log_console_ref.get("log") is not None:
+                for ruta_out in guardados:
+                    try:
+                        log_console_ref["log"].push(
+                            f"[INGESTA] Guardado: {_ruta_relativa_legible(ruta_out)}"
+                        )
+                    except Exception:
+                        pass
+                for nom_om in omitidos:
+                    try:
+                        log_console_ref["log"].push(f"[INGESTA] Omitido (sin destino): {nom_om}")
+                    except Exception:
+                        pass
+
+            if omitidos:
+                ui.notify(
+                    f"{len(guardados)} archivo(s) guardado(s) · {len(omitidos)} omitido(s).",
+                    type="positive",
+                    icon="check_circle",
+                )
+            else:
+                ui.notify(
+                    f"{len(guardados)} archivo(s) guardado(s) correctamente.",
+                    type="positive",
+                    icon="check_circle",
+                )
+
+            dlg.close()
+            if callable(on_uploaded):
+                try:
+                    on_uploaded(guardados)
+                except Exception:
+                    pass
+
+        btn_guardar.on_click(_guardar_lote)
+        _render_lista()
+
+    dlg.open()
