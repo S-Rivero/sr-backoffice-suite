@@ -112,3 +112,52 @@ python -m pytest app/tests -v
 - **Decisiones estructurales:** documentar en [docs/decisions/](docs/decisions/README.md) siguiendo la convención `DEC-XXX-<breve-descripcion>.md` y actualizar el índice.
 - **Historial:** registrar cambios relevantes en [CHANGELOG.md](CHANGELOG.md) bajo `## [Unreleased]`.
 - **Regla Fail-Fast:** ante 2 fallos consecutivos en una validación determinista, detener la ejecución y reportar el error exacto antes de intentar cambios especulativos.
+
+---
+
+## 5. Estándar de Branching, Versionado (SemVer) y Commits
+
+### 5.1 Estrategia de Ramas (`main ← dev ← feat/*`)
+
+- **`main`:** siempre estable y desplegable. **Solo** recibe merges desde `dev` (releases) o desde `fix/*` (hotfixes urgentes). Cada merge en `main` lleva **1 tag de versión (`vX.Y.Z`)** y su Release en GitHub.
+- **`dev`:** rama de integración continua. Acá se mergean las ramas `feat/*` y `refactor/*` a medida que se terminan. **No se crean tags en `dev`.**
+- **`feat/<nombre>` / `refactor/<nombre>`:** salen siempre de `dev` y vuelven a `dev` con `git merge --no-ff`. (Para módulos grandes, 1 branch por entidad o sub-flujo).
+- **`fix/<nombre>` (hotfix urgente):** sale de `main`, se mergea a `main` con tag de parche (`vX.Y.Z+1`) y luego se trae a `dev` con `git merge main`.
+
+### 5.2 Versionado Semántico (`vMAYOR.MENOR.PARCHE` — a nivel Suite)
+
+- **`MAYOR` (`v1.0.0`):** hito de madurez (suite completa operando en producción).
+- **`MENOR` (`v0.X.0`):** release funcional nueva (uno o varios módulos/mejoras acumuladas en `dev`).
+- **`PARCHE` (`vX.Y.Z`):** bugfix, hotfix o ajuste menor sobre la versión actual de `main`, sin importar a qué módulo pertenezca.
+
+### 5.3 Seguimiento en `CHANGELOG.md` (*Keep a Changelog*)
+
+- En `dev`, cada rama agrega sus cambios bajo **`## [Unreleased]`** (`Added` / `Changed` / `Fixed` / `Security`).
+- Al cortar una versión (`dev → main`), se renombra `## [Unreleased]` a `## [X.Y.Z] - AAAA-MM-DD`, se abre un nuevo `## [Unreleased]` vacío arriba, se actualiza la versión en `app/pyproject.toml` y `app/src/sr_backoffice/gui/state.py`, y se crea el **tag únicamente sobre el merge commit de `main`**.
+
+### 5.4 Convención de Idioma y Commits (Español Técnico + Conventional Commits)
+
+- **Idioma del proyecto:** dominio, funciones de negocio, docstrings, comentarios, UI y documentación en **español**; inglés permitido en términos técnicos estándar (`runner`, `slug`, `payload`, `lock`, `dry_run`, `spec`), prefijos Conventional Commits y títulos *Keep a Changelog*.
+- **Commits:** prefijo en inglés (`feat`, `fix`, `refactor`, `docs`, `test`, `chore`) + **mensaje en español**.
+- **Sin enumeraciones internas:** prohibido incluir códigos internos de planificación en commits y merges; el historial público debe entenderse solo.
+- **Features:** título + cuerpo breve con 3–5 bullets (`-m "título" -m "- ..."`).
+- **Fixes chicos:** 1 sola línea.
+- **Merges:** `Merge branch '<rama>' into <dev|main>: <resumen funcional en español>`.
+
+```bash
+# Ejemplo feature hacia dev
+git commit -m "feat(gui,core): agregar seccion de mapeos y maestros de equivalencias" -m "- Persistir overrides en negocio.local.json preservando otras claves
+- Agregar helpers de tabla vigente y diff minimo
+- Sumar pruebas aisladas y actualizar CHANGELOG.md"
+git push -u origin feat/maestros-equivalencias-ui
+
+git checkout dev
+git merge --no-ff feat/maestros-equivalencias-ui -m "Merge branch 'feat/maestros-equivalencias-ui' into dev: incorporar editor visual de mapeos y equivalencias"
+git push origin dev
+
+# Ejemplo release dev -> main (único momento donde se crea el tag)
+git checkout main
+git merge --no-ff dev -m "Merge branch 'dev' into main: release v0.3.0"
+git tag -a v0.3.0 -m "Release v0.3.0"
+git push origin main --follow-tags
+```
