@@ -35,6 +35,7 @@ dist/
 app/config/entorno.local.json
 app/config/negocio.local.json
 app/config/sanitizacion.local.json
+app/config/ingesta_catalogo.local.json
 .DS_Store
 Thumbs.db
 ~$*

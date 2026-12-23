@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.ui_kit import section_card, status_badge
@@ -116,6 +116,7 @@ def render_bloque_entradas(
     badge_contexto: Optional[str] = None,
     log_console_ref: Optional[Dict[str, Any]] = None,
     subtitulo: Optional[str] = None,
+    accion_extra: Optional[Tuple[str, str, Callable[[], Any]]] = None,
 ) -> None:
     """
     Renderiza la tarjeta estándar **Bloque 1 — Archivos de Entrada (Checklist vivo)**.
@@ -162,7 +163,16 @@ def render_bloque_entradas(
                 if subtitulo:
                     ui.label(subtitulo).classes("text-xs sr-muted")
 
-            with ui.row().classes("items-center gap-2"):
+            with ui.row().classes("items-center gap-2 flex-wrap"):
+                if accion_extra is not None:
+                    lbl_extra, ico_extra, cb_extra = accion_extra
+                    ui.button(
+                        lbl_extra,
+                        icon=ico_extra,
+                        on_click=cb_extra,
+                    ).props("outline color=primary dense no-caps").classes(
+                        "text-xs font-semibold px-3.5 py-1 sr-border"
+                    )
                 status_badge(cont_txt, tone=cont_tone)
                 if callable(on_refresh):
                     ui.button(
