@@ -161,6 +161,51 @@ def _ruta_relativa_legible(destino_dir: Path) -> str:
     return str(destino_dir)
 
 
+_MODALES_CARGA_ACTIVOS: Dict[str, Any] = {}
+
+
+def _client_id_actual(ui_mod: Any) -> str:
+    try:
+        cli = getattr(getattr(ui_mod, "context", None), "client", None)
+        cid = getattr(cli, "id", None)
+        if cid:
+            return str(cid)
+    except Exception:
+        pass
+    return "default"
+
+
+def _hay_modal_carga_abierto(ui_mod: Any) -> bool:
+    """Devuelve True si ya existe un modal de carga abierto para el cliente actual."""
+    cid = _client_id_actual(ui_mod)
+    prev = _MODALES_CARGA_ACTIVOS.get(cid)
+    if prev is None:
+        return False
+    try:
+        if bool(getattr(prev, "value", False)) and not bool(getattr(prev, "is_deleted", False)):
+            return True
+    except Exception:
+        pass
+    _MODALES_CARGA_ACTIVOS.pop(cid, None)
+    return False
+
+
+def _registrar_modal_carga(ui_mod: Any, dlg: Any) -> None:
+    """Registra el diálogo activo (instancia única) y lo libera del DOM al cerrarse."""
+    cid = _client_id_actual(ui_mod)
+    _MODALES_CARGA_ACTIVOS[cid] = dlg
+
+    def _al_cerrar(_e: Any = None) -> None:
+        if _MODALES_CARGA_ACTIVOS.get(cid) is dlg:
+            _MODALES_CARGA_ACTIVOS.pop(cid, None)
+        try:
+            dlg.delete()
+        except Exception:
+            pass
+
+    dlg.on("hide", _al_cerrar)
+
+
 def abrir_modal_carga(
     titulo: str,
     destino_dir: Path,
@@ -189,6 +234,9 @@ def abrir_modal_carga(
     from nicegui import ui
 
     from sr_backoffice.gui.components.ui_kit import status_badge
+
+    if _hay_modal_carga_abierto(ui):
+        return
 
     exts_norm: List[str] = []
     if extensiones:
@@ -480,6 +528,7 @@ def abrir_modal_carga(
                 on_click=_guardar,
             ).props("color=primary dense no-caps").classes("text-xs font-bold px-4")
 
+    _registrar_modal_carga(ui, dlg)
     dlg.open()
 
 
@@ -542,6 +591,9 @@ def abrir_modal_carga_inteligente(
       banner resaltado con el botón `Importar desde Bandeja`.
     """
     from nicegui import ui
+
+    if _hay_modal_carga_abierto(ui):
+        return
 
     from sr_backoffice.core.paths import get_ingesta_global_dir
     from sr_backoffice.gui.components.fs_actions import abrir_path_so
@@ -1116,4 +1168,5 @@ def abrir_modal_carga_inteligente(
             _render_banner_bandeja()
             _render_lista()
 
+    _registrar_modal_carga(ui, dlg)
     dlg.open()

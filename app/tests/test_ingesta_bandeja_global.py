@@ -176,3 +176,41 @@ def test_override_sr_ingesta_dir_en_entorno_local(tmp_path: Path) -> None:
     assert restaurar_override_entorno_local("SR_INGESTA_DIR", config_dir=cfg_dir) is True
     data_after = json.loads(ruta_json.read_text(encoding="utf-8"))
     assert "SR_INGESTA_DIR" not in data_after
+
+
+def test_modal_carga_instancia_unica_por_cliente() -> None:
+    from types import SimpleNamespace
+
+    from sr_backoffice.gui.components.upload_modal import (
+        _hay_modal_carga_abierto,
+        _registrar_modal_carga,
+    )
+
+    class _FakeDialog:
+        def __init__(self) -> None:
+            self.value = True
+            self.is_deleted = False
+            self._handlers: dict[str, list] = {}
+
+        def on(self, event: str, cb) -> None:
+            self._handlers.setdefault(event, []).append(cb)
+
+        def delete(self) -> None:
+            self.is_deleted = True
+
+        def trigger_hide(self) -> None:
+            self.value = False
+            for cb in self._handlers.get("hide", []):
+                cb()
+
+    fake_ui = SimpleNamespace(context=SimpleNamespace(client=SimpleNamespace(id="cli-test-1")))
+    assert _hay_modal_carga_abierto(fake_ui) is False
+
+    dlg = _FakeDialog()
+    _registrar_modal_carga(fake_ui, dlg)
+    assert _hay_modal_carga_abierto(fake_ui) is True
+
+    # Al cerrarse (hide), libera el bloqueo y elimina el diálogo del DOM
+    dlg.trigger_hide()
+    assert dlg.is_deleted is True
+    assert _hay_modal_carga_abierto(fake_ui) is False
