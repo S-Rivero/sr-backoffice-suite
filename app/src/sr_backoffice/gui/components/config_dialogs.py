@@ -22,6 +22,7 @@ from sr_backoffice.gui.components.ui_kit import status_badge
 
 CLAVES_ENTORNO_EDITABLES: Tuple[str, ...] = (
     "SR_DATA_DIR",
+    "SR_INGESTA_DIR",
     "PROV_ARCHIVE_DIR",
     "GOLDEN_MASTER_DIR",
     "SR_DEMO_MODE",

@@ -36,6 +36,7 @@ _CACHE_ENTORNO: Optional[Dict[str, str]] = None
 
 CLAVES_ENTORNO_DEFAULT: Dict[str, str] = {
     "SR_DATA_DIR": "",
+    "SR_INGESTA_DIR": "",
     "PROV_ARCHIVE_DIR": "",
     "GOLDEN_MASTER_DIR": "",
     "SR_DEMO_MODE": "0",
@@ -257,6 +258,28 @@ def get_sistema_dir(
     cfg = cargar_config_modulos(config_path=config_path)
     carpeta_sistema = str(cfg.get("carpeta_sistema", "99_Sistema_No_Tocar") or "99_Sistema_No_Tocar").strip()
     return get_datos_root(config_path=config_path, entorno_dir=entorno_dir) / carpeta_sistema
+
+
+def get_ingesta_global_dir(
+    config_path: Optional[Path] = None,
+    entorno_dir: Optional[Path] = None,
+    crear: bool = True,
+) -> Path:
+    """
+    Resuelve la Bandeja Global de Ingesta:
+    1. Si `SR_INGESTA_DIR` está definido en entorno (os.environ / .env / entorno.local.json / entorno.json), usa esa ruta.
+    2. Caso contrario, usa `datos/00_Ingesta_Global`.
+    Si `crear=True`, crea el directorio si aún no existe.
+    """
+    ent = cargar_entorno(config_dir=entorno_dir)
+    base_app = config_path.parent.parent if config_path else DIR_APP
+    if ent.get("SR_INGESTA_DIR"):
+        ruta = _resolver_ruta_relativa(base_app, ent["SR_INGESTA_DIR"])
+    else:
+        ruta = get_datos_root(config_path=config_path, entorno_dir=entorno_dir) / "00_Ingesta_Global"
+    if crear:
+        ruta.mkdir(parents=True, exist_ok=True)
+    return ruta
 
 
 _PREFIJOS_SUBRUTA_NEUTROS: Tuple[Tuple[str, str], ...] = (

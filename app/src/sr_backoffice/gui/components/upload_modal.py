@@ -161,6 +161,51 @@ def _ruta_relativa_legible(destino_dir: Path) -> str:
     return str(destino_dir)
 
 
+_MODALES_CARGA_ACTIVOS: Dict[str, Any] = {}
+
+
+def _client_id_actual(ui_mod: Any) -> str:
+    try:
+        cli = getattr(getattr(ui_mod, "context", None), "client", None)
+        cid = getattr(cli, "id", None)
+        if cid:
+            return str(cid)
+    except Exception:
+        pass
+    return "default"
+
+
+def _hay_modal_carga_abierto(ui_mod: Any) -> bool:
+    """Devuelve True si ya existe un modal de carga abierto para el cliente actual."""
+    cid = _client_id_actual(ui_mod)
+    prev = _MODALES_CARGA_ACTIVOS.get(cid)
+    if prev is None:
+        return False
+    try:
+        if bool(getattr(prev, "value", False)) and not bool(getattr(prev, "is_deleted", False)):
+            return True
+    except Exception:
+        pass
+    _MODALES_CARGA_ACTIVOS.pop(cid, None)
+    return False
+
+
+def _registrar_modal_carga(ui_mod: Any, dlg: Any) -> None:
+    """Registra el diálogo activo (instancia única) y lo libera del DOM al cerrarse."""
+    cid = _client_id_actual(ui_mod)
+    _MODALES_CARGA_ACTIVOS[cid] = dlg
+
+    def _al_cerrar(_e: Any = None) -> None:
+        if _MODALES_CARGA_ACTIVOS.get(cid) is dlg:
+            _MODALES_CARGA_ACTIVOS.pop(cid, None)
+        try:
+            dlg.delete()
+        except Exception:
+            pass
+
+    dlg.on("hide", _al_cerrar)
+
+
 def abrir_modal_carga(
     titulo: str,
     destino_dir: Path,
@@ -189,6 +234,9 @@ def abrir_modal_carga(
     from nicegui import ui
 
     from sr_backoffice.gui.components.ui_kit import status_badge
+
+    if _hay_modal_carga_abierto(ui):
+        return
 
     exts_norm: List[str] = []
     if extensiones:
@@ -480,6 +528,7 @@ def abrir_modal_carga(
                 on_click=_guardar,
             ).props("color=primary dense no-caps").classes("text-xs font-bold px-4")
 
+    _registrar_modal_carga(ui, dlg)
     dlg.open()
 
 
@@ -517,7 +566,7 @@ def guardar_lote_ingesta(
 
 def abrir_modal_carga_inteligente(
     titulo: str,
-    modulo_default: str,
+    modulo_default: Optional[str] = None,
     detector: Optional[Callable[[str, bytes], Any]] = None,
     extensiones: Optional[Sequence[str]] = None,
     descripcion: str = "",
@@ -525,14 +574,33 @@ def abrir_modal_carga_inteligente(
     log_console_ref: Optional[Dict[str, Any]] = None,
     anio_default: Optional[str] = None,
     mes_default: Optional[str] = None,
+    precargar_bandeja: bool = False,
+    mostrar_banner_bandeja: bool = True,
 ) -> None:
     """
     Abre un diálogo modal inteligente multi-archivo (`--sr-*`, responsive `1366×768`)
     con autodetección estructural de destino, aviso de compatibilidad cross-módulo,
-    vista previa fila por fila y rescate manual estructurado (sin Explorador de archivos).
+    integración con Bandeja Global (`00_Ingesta_Global/`), vista previa fila por fila
+    y rescate manual estructurado (sin Explorador de archivos).
+
+    - Si `modulo_default` es `None`, opera en **Modo Bandeja Global** (clasificación libre
+      para todos los módulos: cualquier insumo reconocido se marca válido en verde).
+    - Si `precargar_bandeja=True`, carga automáticamente los archivos pendientes de la
+      Bandeja Global al abrir el modal.
+    - Si `mostrar_banner_bandeja=True` y hay pendientes en la Bandeja Global, muestra un
+      banner resaltado con el botón `Importar desde Bandeja`.
     """
     from nicegui import ui
 
+    if _hay_modal_carga_abierto(ui):
+        return
+
+    from sr_backoffice.core.paths import get_ingesta_global_dir
+    from sr_backoffice.gui.components.fs_actions import abrir_path_so
+    from sr_backoffice.gui.components.ingesta_bandeja import (
+        escanear_bandeja_global,
+        procesar_lote_bandeja_global,
+    )
     from sr_backoffice.gui.components.ingesta_detectors import (
         ResolucionIngesta,
         construir_destino_manual,
@@ -569,10 +637,15 @@ def abrir_modal_carga_inteligente(
         mes_ini = OPCIONES_MES[0]
 
     modulos_opts: Dict[str, str] = {slug: lbl for slug, lbl in listar_modulos_ingesta()}
-    mod_def = modulo_default if modulo_default in modulos_opts else next(iter(modulos_opts), "subdiarios_iva")
+    mod_def = (
+        modulo_default
+        if (modulo_default and modulo_default in modulos_opts)
+        else next(iter(modulos_opts), "subdiarios_iva")
+    )
 
     modal_state: Dict[str, Any] = {
         "reemplazar": True,
+        "mover_bandeja": True,
         "seq": 0,
         "items": [],  # List[Dict[str, Any]]
     }
@@ -581,6 +654,56 @@ def abrir_modal_carga_inteligente(
         validos = sum(1 for it in modal_state["items"] if bool(it["resolucion"].valido))
         invalidos = len(modal_state["items"]) - validos
         return validos, invalidos
+
+    def _encolar_archivo(nombre: str, data: bytes, origen_path: Optional[Path] = None) -> None:
+        # Evitar duplicar el mismo archivo de bandeja si el usuario pulsa Importar dos veces
+        if origen_path is not None:
+            try:
+                res_orig = origen_path.resolve()
+                if any(
+                    it.get("origen_path") is not None and Path(it["origen_path"]).resolve() == res_orig
+                    for it in modal_state["items"]
+                ):
+                    return
+            except Exception:
+                pass
+
+        try:
+            res = detector_fn(nombre, data)
+        except Exception as ex:
+            res = ResolucionIngesta(
+                modulo=mod_def,
+                tipo_id="",
+                destino_dir=Path("."),
+                prefijo_fijo=None,
+                etiqueta="Error de detección",
+                valido=False,
+                motivo_error=f"Error al analizar el archivo: {ex}",
+            )
+
+        modal_state["seq"] += 1
+        sel_mod = res.modulo if res.modulo in modulos_opts else mod_def
+        tipos_mod = listar_tipos_entrada_modulo(sel_mod)
+        sel_tipo = (
+            res.tipo_id
+            if any(t["id"] == res.tipo_id for t in tipos_mod)
+            else (tipos_mod[0]["id"] if tipos_mod else "")
+        )
+
+        modal_state["items"].append(
+            {
+                "id": modal_state["seq"],
+                "nombre": nombre,
+                "data": data,
+                "resolucion": res,
+                "origen_path": origen_path,
+                "editando": False,
+                "sel_modulo": sel_mod,
+                "sel_tipo": sel_tipo,
+                "sel_anio": anio_ini,
+                "sel_mes": mes_ini,
+            }
+        )
 
     with ui.dialog() as dlg, ui.card().classes(
         "sr-dialog-card p-5 w-[720px] max-w-[95vw] gap-3"
@@ -596,6 +719,70 @@ def abrir_modal_carga_inteligente(
 
         if descripcion:
             ui.label(descripcion).classes("text-xs sr-muted leading-relaxed")
+
+        banner_bandeja_box = ui.column().classes("w-full gap-1")
+
+        def _importar_desde_bandeja(silencioso: bool = False) -> None:
+            archivos_b = escanear_bandeja_global()
+            if not archivos_b:
+                if not silencioso:
+                    ui.notify(
+                        "No hay archivos pendientes en la Bandeja Global.",
+                        type="info",
+                    )
+                return
+            agregados = 0
+            for p_arch in archivos_b:
+                try:
+                    data_b = p_arch.read_bytes()
+                except Exception:
+                    continue
+                antes = len(modal_state["items"])
+                _encolar_archivo(p_arch.name, data_b, origen_path=p_arch)
+                if len(modal_state["items"]) > antes:
+                    agregados += 1
+            _render_banner_bandeja()
+            _render_lista()
+            if not silencioso and agregados > 0:
+                ui.notify(
+                    f"{agregados} archivo(s) cargado(s) desde la Bandeja Global.",
+                    type="info",
+                    icon="inbox",
+                )
+
+        def _render_banner_bandeja() -> None:
+            banner_bandeja_box.clear()
+            if not mostrar_banner_bandeja or precargar_bandeja:
+                return
+            pend_b = escanear_bandeja_global()
+            if not pend_b:
+                return
+            dir_b = get_ingesta_global_dir(crear=False)
+            with banner_bandeja_box:
+                with ui.row().classes(
+                    "w-full items-center justify-between gap-2 px-3 py-2 rounded border sr-border sr-card-alt flex-wrap"
+                ):
+                    with ui.row().classes("items-center gap-2 min-w-0 flex-1"):
+                        ui.icon("inbox", size="18px", color="primary")
+                        ui.label(
+                            f"Hay {len(pend_b)} archivo(s) pendientes en {dir_b.name}/"
+                        ).classes("text-xs font-semibold sr-heading")
+                    with ui.row().classes("items-center gap-1.5 shrink-0"):
+                        ui.button(
+                            "Importar desde Bandeja",
+                            icon="download_for_offline",
+                            on_click=lambda: _importar_desde_bandeja(silencioso=False),
+                        ).props("outline color=primary dense no-caps size=sm").classes(
+                            "text-xs font-semibold px-2.5"
+                        )
+                        ui.button(
+                            icon="folder_open",
+                            on_click=lambda: abrir_path_so(
+                                get_ingesta_global_dir(crear=True), True, ui.notify
+                            ),
+                        ).props("flat dense size=sm").classes("sr-muted").tooltip(
+                            f"Abrir {dir_b.name}/"
+                        )
 
         # Zona Drag & Drop múltiple
         upload_props = "flat bordered auto-upload"
@@ -623,41 +810,7 @@ def abrir_modal_carga_inteligente(
                     )
                     return
 
-            try:
-                res = detector_fn(nombre, data)
-            except Exception as ex:
-                res = ResolucionIngesta(
-                    modulo=mod_def,
-                    tipo_id="",
-                    destino_dir=Path("."),
-                    prefijo_fijo=None,
-                    etiqueta="Error de detección",
-                    valido=False,
-                    motivo_error=f"Error al analizar el archivo: {ex}",
-                )
-
-            modal_state["seq"] += 1
-            sel_mod = res.modulo if res.modulo in modulos_opts else mod_def
-            tipos_mod = listar_tipos_entrada_modulo(sel_mod)
-            sel_tipo = (
-                res.tipo_id
-                if any(t["id"] == res.tipo_id for t in tipos_mod)
-                else (tipos_mod[0]["id"] if tipos_mod else "")
-            )
-
-            modal_state["items"].append(
-                {
-                    "id": modal_state["seq"],
-                    "nombre": nombre,
-                    "data": data,
-                    "resolucion": res,
-                    "editando": False,
-                    "sel_modulo": sel_mod,
-                    "sel_tipo": sel_tipo,
-                    "sel_anio": anio_ini,
-                    "sel_mes": mes_ini,
-                }
-            )
+            _encolar_archivo(nombre, data, origen_path=None)
             _render_lista()
 
         uploader = ui.upload(
@@ -669,18 +822,26 @@ def abrir_modal_carga_inteligente(
 
         resumen_row = ui.row().classes("w-full items-center justify-between gap-2 flex-wrap")
         lista_container = ui.column().classes(
-            "w-full gap-2 max-h-[42vh] overflow-y-auto pr-1"
+            "w-full gap-2 max-h-[40vh] overflow-y-auto pr-1"
         )
 
-        # Política de duplicados
-        ui.checkbox(
-            "Reemplazar si existe (destildado crea sufijo _2, _3...)",
-            value=True,
-            on_change=lambda e: (
-                modal_state.update({"reemplazar": bool(e.value)}),
-                _render_lista(),
-            ),
-        ).props("dense").classes("text-xs sr-text")
+        # Políticas de guardado (duplicados + quitar de bandeja global)
+        with ui.column().classes("w-full gap-1"):
+            ui.checkbox(
+                "Reemplazar si existe (destildado crea sufijo _2, _3...)",
+                value=True,
+                on_change=lambda e: (
+                    modal_state.update({"reemplazar": bool(e.value)}),
+                    _render_lista(),
+                ),
+            ).props("dense").classes("text-xs sr-text")
+
+            chk_mover_bandeja = ui.checkbox(
+                "Quitar de la bandeja global al guardar (los omitidos se conservan intactos)",
+                value=True,
+                on_change=lambda e: modal_state.update({"mover_bandeja": bool(e.value)}),
+            ).props("dense").classes("text-xs sr-text")
+            chk_mover_bandeja.set_visibility(precargar_bandeja)
 
         with ui.row().classes("w-full justify-end gap-2 mt-1 flex-wrap"):
             ui.button("Cancelar", on_click=dlg.close).props(
@@ -705,14 +866,21 @@ def abrir_modal_carga_inteligente(
             lista_container.clear()
             validos, invalidos = _contar_estados()
             btn_guardar.text = f"Guardar ({validos} válido{'s' if validos != 1 else ''})"
+            hay_de_bandeja = precargar_bandeja or any(
+                it.get("origen_path") is not None for it in modal_state["items"]
+            )
+            chk_mover_bandeja.set_visibility(hay_de_bandeja)
 
             if not modal_state["items"]:
                 with lista_container:
                     with ui.row().classes("w-full items-center gap-2 sr-card-alt px-3 py-2"):
                         ui.icon("info_outline", size="16px").classes("sr-muted")
-                        ui.label(
-                            "Todavía no cargaste archivos. Arrastrá uno o varios arriba para ver el destino detectado."
-                        ).classes("text-xs sr-muted italic")
+                        vacio_txt = (
+                            "La Bandeja Global no tiene archivos pendientes. Podés arrastrar archivos arriba o copiarlos en 00_Ingesta_Global/."
+                            if precargar_bandeja
+                            else "Todavía no cargaste archivos. Arrastrá uno o varios arriba para ver el destino detectado."
+                        )
+                        ui.label(vacio_txt).classes("text-xs sr-muted italic")
                 return
 
             with resumen_row:
@@ -933,43 +1101,60 @@ def abrir_modal_carga_inteligente(
                 return
 
             reemplazar = bool(modal_state["reemplazar"])
+            mover_bandeja = bool(modal_state["mover_bandeja"])
             lote_tuplas = [
-                (it["nombre"], it["data"], it["resolucion"]) for it in modal_state["items"]
+                (it["nombre"], it["data"], it["resolucion"], it.get("origen_path"))
+                for it in modal_state["items"]
             ]
             try:
-                guardados, omitidos = guardar_lote_ingesta(lote_tuplas, reemplazar=reemplazar)
+                guardados, omitidos, movidos = procesar_lote_bandeja_global(
+                    lote_tuplas,
+                    reemplazar=reemplazar,
+                    mover_origen=mover_bandeja,
+                )
             except Exception as ex:
                 ui.notify(f"Error al guardar archivos: {ex}", type="negative")
                 return
 
             if log_console_ref and log_console_ref.get("log") is not None:
+                pref_log = "[INGESTA-GLOBAL]" if movidos else "[INGESTA]"
+                verbo = "Movido" if movidos else "Guardado"
                 for ruta_out in guardados:
                     try:
                         log_console_ref["log"].push(
-                            f"[INGESTA] Guardado: {_ruta_relativa_legible(ruta_out)}"
+                            f"{pref_log} {verbo}: {_ruta_relativa_legible(ruta_out)}"
                         )
                     except Exception:
                         pass
                 for nom_om in omitidos:
                     try:
-                        log_console_ref["log"].push(f"[INGESTA] Omitido (sin destino): {nom_om}")
+                        log_console_ref["log"].push(f"{pref_log} Omitido (sin destino): {nom_om}")
                     except Exception:
                         pass
 
+            partes_msg = [f"{len(guardados)} guardado(s)"]
+            if movidos:
+                partes_msg.append(f"{len(movidos)} quitado(s) de bandeja")
             if omitidos:
-                ui.notify(
-                    f"{len(guardados)} archivo(s) guardado(s) · {len(omitidos)} omitido(s).",
-                    type="positive",
-                    icon="check_circle",
-                )
-            else:
-                ui.notify(
-                    f"{len(guardados)} archivo(s) guardado(s) correctamente.",
-                    type="positive",
-                    icon="check_circle",
-                )
+                partes_msg.append(f"{len(omitidos)} omitido(s)")
+            ui.notify(" · ".join(partes_msg) + ".", type="positive", icon="check_circle")
 
             dlg.close()
+
+            if log_console_ref is not None:
+                cb_badge = log_console_ref.get("refresh_bandeja_badge")
+                if callable(cb_badge):
+                    try:
+                        cb_badge(solo_si_cambia=False)
+                    except Exception:
+                        pass
+                if modulo_default is None:
+                    for cb_done in list(log_console_ref.get("on_task_complete", [])):
+                        try:
+                            cb_done(None)
+                        except Exception:
+                            pass
+
             if callable(on_uploaded):
                 try:
                     on_uploaded(guardados)
@@ -977,6 +1162,11 @@ def abrir_modal_carga_inteligente(
                     pass
 
         btn_guardar.on_click(_guardar_lote)
-        _render_lista()
+        if precargar_bandeja:
+            _importar_desde_bandeja(silencioso=True)
+        else:
+            _render_banner_bandeja()
+            _render_lista()
 
+    _registrar_modal_carga(ui, dlg)
     dlg.open()
