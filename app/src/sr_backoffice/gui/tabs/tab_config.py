@@ -23,6 +23,7 @@ from sr_backoffice.core.paths import (
     get_datos_root,
     get_dependencias_modulo,
     get_external_path,
+    get_ingesta_global_dir,
     listar_modulos,
     recargar_paths,
 )
@@ -789,9 +790,11 @@ def construir_tab_config(
         ent_json = DIR_CONFIG / "entorno.json"
 
         val_datos, origen_datos = ent_origen.get("SR_DATA_DIR", ("", "default"))
+        val_ingesta, origen_ingesta = ent_origen.get("SR_INGESTA_DIR", ("", "default"))
         val_prov, origen_prov = ent_origen.get("PROV_ARCHIVE_DIR", ("", "default"))
         val_golden, origen_golden = ent_origen.get("GOLDEN_MASTER_DIR", ("", "default"))
         demo_val, origen_demo = ent_origen.get("SR_DEMO_MODE", ("0", "default"))
+        ingesta_dir = get_ingesta_global_dir(crear=False)
 
         with ui.row().classes("w-full items-center justify-between flex-wrap gap-2"):
             with ui.row().classes("items-center gap-1.5 flex-wrap"):
@@ -823,6 +826,7 @@ def construir_tab_config(
         filas_entorno = (
             ("Raíz Suite", DIR_SUITE, True, "default", None, ""),
             ("Raíz Datos (datos/)", datos_root, True, origen_datos, "SR_DATA_DIR", val_datos or str(datos_root)),
+            ("Bandeja Global de Ingesta (SR_INGESTA_DIR)", ingesta_dir, True, origen_ingesta, "SR_INGESTA_DIR", val_ingesta or str(ingesta_dir)),
             ("Archivo Proveedores (PROV_ARCHIVE_DIR)", prov_arch, True, origen_prov, "PROV_ARCHIVE_DIR", val_prov or (str(prov_arch) if prov_arch else "")),
             ("Golden Master (GOLDEN_MASTER_DIR)", golden_dir, True, origen_golden, "GOLDEN_MASTER_DIR", val_golden or (str(golden_dir) if golden_dir else "")),
             ("Config Módulos (modulos.json)", mod_json, False, "default", None, ""),

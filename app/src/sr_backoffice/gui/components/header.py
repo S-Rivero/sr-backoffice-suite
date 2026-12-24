@@ -221,6 +221,14 @@ def construir_cabecera(
                                 except Exception:
                                     pass
 
+                    if log_console_ref is not None:
+                        cb_bandeja = log_console_ref.get("refresh_bandeja_badge")
+                        if callable(cb_bandeja):
+                            try:
+                                cb_bandeja(solo_si_cambia=True)
+                            except Exception:
+                                pass
+
                 ui.timer(3.0, _poll_locks_remotos)
 
                 tema_inicial = state.get("tema_activo", DEFAULT_THEME_KEY)

@@ -12,6 +12,11 @@ from sr_backoffice.gui.components.console import (
 )
 from sr_backoffice.gui.components.fs_actions import abrir_path_so
 from sr_backoffice.gui.components.header import construir_cabecera
+from sr_backoffice.gui.components.ingesta_bandeja import (
+    contar_pendientes_bandeja_global,
+    escanear_bandeja_global,
+    procesar_lote_bandeja_global,
+)
 from sr_backoffice.gui.components.ingesta_detectors import (
     ResolucionIngesta,
     cargar_catalogo_ingesta,
@@ -67,10 +72,12 @@ __all__ = [
     "construir_destino_manual",
     "construir_nombre_destino",
     "construir_panel_consola",
+    "contar_pendientes_bandeja_global",
     "crear_ejecutor_tareas",
     "detectar_insumo_universal",
     "detectar_subdiario_iva",
     "empty_state",
+    "escanear_bandeja_global",
     "escanear_resultados_recientes",
     "formatear_tamano",
     "guardar_bytes_ingesta",
@@ -81,6 +88,7 @@ __all__ = [
     "obtener_resolucion_pantalla_win32",
     "obtener_ruta_icono_app",
     "page_header",
+    "procesar_lote_bandeja_global",
     "recargar_catalogo_ingesta",
     "render_bloque_entradas",
     "render_bloque_resultados",

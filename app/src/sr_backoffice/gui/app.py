@@ -23,16 +23,23 @@ _DIR_SRC = Path(__file__).resolve().parents[2]
 if str(_DIR_SRC) not in sys.path:
     sys.path.insert(0, str(_DIR_SRC))
 
-from sr_backoffice.core.paths import get_datos_root, listar_modulos  # noqa: E402
+from sr_backoffice.core.paths import (  # noqa: E402
+    get_datos_root,
+    get_ingesta_global_dir,
+    listar_modulos,
+)
 from sr_backoffice.gui.components import (  # noqa: E402
+    abrir_modal_carga_inteligente,
     abrir_path_so,
     aplicar_estilo_ventana_win32,
     calcular_geometria_inicial,
     construir_cabecera,
     construir_panel_consola,
+    contar_pendientes_bandeja_global,
     crear_ejecutor_tareas,
     obtener_resolucion_pantalla_win32,
     obtener_ruta_icono_app,
+    status_badge,
 )
 from sr_backoffice.gui.scanners import (  # noqa: E402
     MODULOS_DESTINO_GUI,
@@ -254,8 +261,63 @@ def construir_interfaz() -> None:
         render_sidebar_nav()
 
         # Bloque inferior fijo: Sistema
+        bandeja_cache = {"count": contar_pendientes_bandeja_global()}
+
+        def _abrir_bandeja_global() -> None:
+            abrir_modal_carga_inteligente(
+                titulo="Bandeja Global de Ingesta (Todos los módulos)",
+                modulo_default=None,
+                descripcion=(
+                    "Archivos detectados en 00_Ingesta_Global/. Todos los insumos reconocidos "
+                    "de cualquier módulo se muestran listos para mover a su carpeta destino."
+                ),
+                log_console_ref=log_console_ref,
+                anio_default=str(state["anio"]),
+                mes_default=str(state["mes"]).zfill(2),
+                precargar_bandeja=True,
+                mostrar_banner_bandeja=False,
+            )
+
+        @ui.refreshable
+        def render_bandeja_global_btn() -> None:
+            n_pend = bandeja_cache["count"]
+            with ui.row().classes("w-full items-center gap-1 flex-nowrap"):
+                with ui.button(on_click=_abrir_bandeja_global).props(
+                    "outline color=primary dense no-caps"
+                    if n_pend > 0
+                    else "outline dense no-caps"
+                ).classes("flex-1 text-xs sr-border px-2"):
+                    with ui.row().classes("w-full items-center justify-between gap-1 flex-nowrap"):
+                        ui.label("📥 Bandeja Global").classes("text-xs font-semibold truncate")
+                        status_badge(
+                            str(n_pend),
+                            tone="primary" if n_pend > 0 else "muted",
+                            extra_classes="text-[10px] py-0 px-1.5 font-mono",
+                        )
+                ui.button(
+                    icon="folder_open",
+                    on_click=lambda: abrir_path_so(
+                        get_ingesta_global_dir(crear=True), True, ui.notify
+                    ),
+                ).props("outline dense size=sm").classes("sr-border sr-muted").tooltip(
+                    "Abrir carpeta 00_Ingesta_Global/"
+                )
+
+        def _refresh_bandeja_badge(solo_si_cambia: bool = False) -> None:
+            try:
+                nuevo = contar_pendientes_bandeja_global()
+            except Exception:
+                return
+            if solo_si_cambia and nuevo == bandeja_cache["count"]:
+                return
+            bandeja_cache["count"] = nuevo
+            render_bandeja_global_btn.refresh()
+
+        log_console_ref["refresh_bandeja_badge"] = _refresh_bandeja_badge
+
         with ui.column().classes("w-full gap-1.5 pt-3 border-t sr-border"):
             ui.label("Sistema").classes("sr-nav-group-label")
+            render_bandeja_global_btn()
 
             cfg_activo_cls = " sr-nav-item-active" if primer_slug == "_config" else ""
             with ui.row().classes(
